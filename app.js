@@ -21,6 +21,10 @@ const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
 const cart = {};
 let PRODUCTS = [...FALLBACK_PRODUCTS];
 let CURRENT_LANGUAGE = "th";
+let CURRENT_MEMBER = null;
+let REDEEM_QTY = 1;
+const PROFILE_KEY = "sputipCustomerProfileV1";
+const CALENDARS = {};
 
 const I18N = {
   navMenu:{th:"เมนู",en:"MENU"},
@@ -94,7 +98,27 @@ const I18N = {
   howtoStep2:{th:"ระบุชื่อผู้รับและข้อมูลติดต่อที่ใช้สมัครสมาชิก",en:"Enter the recipient name and one contact method for membership."},
   howtoStep3:{th:"เลือกวิธีชำระเงิน แนบสลิปถ้าจำเป็น แล้วส่งคำสั่งซื้อ",en:"Choose a payment method, attach your slip if required, then submit."},
   contactHeading:{th:"ช่องทางการติดต่อ",en:"CONTACT CHANNELS"},
-  contactIntro:{th:"มีคำถามเกี่ยวกับคุกกี้หรือคำสั่งซื้อ ติดต่อเราได้เลย",en:"Questions about our cookies or your order? Get in touch."}
+  contactIntro:{th:"มีคำถามเกี่ยวกับคุกกี้หรือคำสั่งซื้อ ติดต่อเราได้เลย",en:"Questions about our cookies or your order? Get in touch."},
+  emailOptional:{th:"อีเมล (ไม่บังคับ)",en:"Email (optional)"},
+  tierConsent:{th:"ยินยอมให้แสดงชื่อเล่นและแต้มตลอดชีพใน Tier List ของร้าน (ไม่แสดงข้อมูลติดต่อ)",en:"I agree to show my nickname and lifetime points on the shop Tier List. Contact details will stay private."},
+  navTier:{th:"อันดับร้าน",en:"TIER LIST"},
+  redeemHeading:{th:"แลกแต้มรับคุกกี้ฟรี",en:"REDEEM YOUR POINTS"},
+  redeemRule:{th:"ใช้ 15 แต้มต่อ Original Cookie 1 ชิ้น แต้มที่เหลือยังคงอยู่",en:"15 points per free Original Cookie. Your remaining points stay in your balance."},
+  cookies:{th:"ชิ้น",en:"cookies"},
+  redeemNow:{th:"แลกแต้มและส่งคำสั่งซื้อ",en:"REDEEM & PLACE ORDER"},
+  redeemShipping:{th:"ค่าจัดส่ง 40 บาท ต้องชำระล่วงหน้า",en:"40 THB shipping must be paid in advance."},
+  historyHeading:{th:"ประวัติการซื้อ",en:"PURCHASE HISTORY"},
+  historyRefresh:{th:"ดูประวัติการซื้อ",en:"REFRESH HISTORY"},
+  memberPreferences:{th:"ข้อมูลสมาชิก",en:"MEMBER PREFERENCES"},
+  saveSettings:{th:"บันทึกข้อมูลสมาชิก",en:"SAVE MEMBER DETAILS"},
+  lifetimePointsNote:{th:"Lifetime Points คือแต้มที่เคยได้รับทั้งหมด ใช้จัดอันดับและไม่ลดลงเมื่อแลกแต้ม",en:"Lifetime Points are all points ever earned. They determine rankings and never decrease when you redeem."},
+  tierIntro:{th:"จัดอันดับจากคำสั่งซื้อที่สำเร็จเท่านั้น และแสดงเฉพาะสมาชิกที่ยินยอม",en:"Rankings use completed orders only. Customers appear only after opting in."},
+  popularCookies:{th:"คุกกี้ยอดนิยม",en:"MOST POPULAR COOKIES"},
+  topCustomers:{th:"สมาชิกที่สะสมแต้มสูงสุด",en:"TOP COOKIE LOVERS"},
+  tierPrivacy:{th:"แสดงเฉพาะชื่อเล่นและ Lifetime Points ของผู้ที่ยินยอมเท่านั้น",en:"Only opted-in customers' nicknames and lifetime points are shown."},
+  orderMessage:{th:"ข้อความจากร้าน",en:"Message from the shop"},
+  clearProfile:{th:"ลบข้อมูลที่จำไว้ในอุปกรณ์นี้",en:"Forget saved details on this device"},
+  monthSelect:{th:"เลือกวันที่",en:"Choose a date"}
 };
 
 const CONTACT_META = {
@@ -138,7 +162,39 @@ function localizeError(message){
 function money(amount){return `฿${Number(amount||0).toLocaleString(CURRENT_LANGUAGE==="en"?"en-US":"th-TH")}`;}
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));}
 function localDateString(date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;}
-function formatDate(value){if(!value)return "—";const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString(CURRENT_LANGUAGE==="en"?"en-GB":"th-TH",{day:"numeric",month:"short",year:"numeric"});}
+function formatDate(value){if(!value)return "—";const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString(CURRENT_LANGUAGE==="en"?"en-US":"th-TH",{day:"numeric",month:"short",year:"numeric"});}
+function makeRequestKey(){try{return crypto.randomUUID();}catch(e){return 'sp-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);}}
+function minOrderDate(){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+CONFIG.minAdvanceDays);return d;}
+function initDatePicker(prefix){
+  const input=$('#'+prefix+'Date'),toggle=$('#'+prefix+'DateToggle'),label=$('#'+prefix+'DateLabel'),popover=$('#'+prefix+'DatePopover'),monthLabel=$('#'+prefix+'DateMonth'),days=$('#'+prefix+'DateDays'),weekdays=$('#'+prefix+'DateWeekdays'),prev=$('#'+prefix+'DatePrev'),next=$('#'+prefix+'DateNext');
+  if(!input||!toggle||!label||!popover||!monthLabel||!days||!weekdays||!prev||!next)return;
+  if(!CALENDARS[prefix])CALENDARS[prefix]={year:minOrderDate().getFullYear(),month:minOrderDate().getMonth()};const state=CALENDARS[prefix];
+  const names=CURRENT_LANGUAGE==='en'?['Sun','Mon','Tue','Wed','Thu','Fri','Sat']:['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
+  weekdays.replaceChildren(...names.map(name=>{const el=document.createElement('span');el.textContent=name;return el;}));
+  const monthDate=new Date(state.year,state.month,1);monthLabel.textContent=monthDate.toLocaleDateString(CURRENT_LANGUAGE==='en'?'en-US':'th-TH',{month:'long',year:'numeric'});
+  const firstDay=new Date(state.year,state.month,1).getDay(),count=new Date(state.year,state.month+1,0).getDate(),min=minOrderDate();days.replaceChildren();
+  for(let i=0;i<firstDay;i++){const blank=document.createElement('span');blank.className='calendar-blank';days.append(blank);}
+  for(let day=1;day<=count;day++){
+    const date=new Date(state.year,state.month,day);date.setHours(0,0,0,0);const iso=localDateString(date),btn=document.createElement('button');btn.type='button';btn.textContent=String(day);btn.className='calendar-day';btn.disabled=date<min; if(input.value===iso)btn.classList.add('is-selected');
+    btn.addEventListener('click',()=>{input.value=iso;label.textContent=date.toLocaleDateString(CURRENT_LANGUAGE==='en'?'en-US':'th-TH',{day:'numeric',month:'long',year:'numeric'});popover.classList.add('hidden');toggle.setAttribute('aria-expanded','false');renderCalendar(prefix);});days.append(btn);
+  }
+  const minMonth=min.getFullYear()*12+min.getMonth(),currentMonth=state.year*12+state.month;prev.disabled=currentMonth<=minMonth;next.disabled=false;
+  if(input.value){const chosen=new Date(input.value+'T00:00:00');label.textContent=Number.isNaN(chosen.getTime())?t('monthSelect'):chosen.toLocaleDateString(CURRENT_LANGUAGE==='en'?'en-US':'th-TH',{day:'numeric',month:'long',year:'numeric'});}else label.textContent=t('monthSelect');
+}
+function renderCalendar(prefix){
+  const state=CALENDARS[prefix];if(!state)return;const input=$('#'+prefix+'Date'),monthLabel=$('#'+prefix+'DateMonth'),days=$('#'+prefix+'DateDays'),weekdays=$('#'+prefix+'DateWeekdays'),prev=$('#'+prefix+'DatePrev'),next=$('#'+prefix+'DateNext');if(!input||!monthLabel||!days||!weekdays)return;
+  const chosen=input.value;initDatePicker(prefix);if(chosen){input.value=chosen;const d=new Date(chosen+'T00:00:00');$('#'+prefix+'DateLabel').textContent=d.toLocaleDateString(CURRENT_LANGUAGE==='en'?'en-US':'th-TH',{day:'numeric',month:'long',year:'numeric'});}
+}
+function setupCalendars(){['desired','redeem'].forEach(prefix=>{
+  if(!CALENDARS[prefix])initDatePicker(prefix);
+  const toggle=$('#'+prefix+'DateToggle'),popover=$('#'+prefix+'DatePopover'),prev=$('#'+prefix+'DatePrev'),next=$('#'+prefix+'DateNext');if(!toggle||toggle.dataset.bound)return;toggle.dataset.bound='1';
+  toggle.addEventListener('click',()=>{popover.classList.toggle('hidden');toggle.setAttribute('aria-expanded',String(!popover.classList.contains('hidden')));renderCalendar(prefix);});
+  prev.addEventListener('click',()=>{const st=CALENDARS[prefix];st.month--;if(st.month<0){st.month=11;st.year--;}renderCalendar(prefix);});
+  next.addEventListener('click',()=>{const st=CALENDARS[prefix];st.month++;if(st.month>11){st.month=0;st.year++;}renderCalendar(prefix);});
+});}
+function saveProfile(){try{const profile={name:$('#customerName')?.value||'',contactType:$('#contactType')?.value||'instagram',contactValue:$('#contactValue')?.value||'',email:$('#customerEmail')?.value||''};localStorage.setItem(PROFILE_KEY,JSON.stringify(profile));}catch(e){}}
+function restoreProfile(){try{const profile=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}');if(profile.name)$('#customerName').value=profile.name;if(profile.contactType)$('#contactType').value=profile.contactType;if(profile.contactValue)$('#contactValue').value=profile.contactValue;if(profile.email)$('#customerEmail').value=profile.email; if(profile.contactType)$('#memberContactType').value=profile.contactType;if(profile.contactValue)$('#memberContactValue').value=profile.contactValue;if(profile.contactType)$('#trackContactType').value=profile.contactType;if(profile.contactValue)$('#trackContactValue').value=profile.contactValue;refreshContactFields();}catch(e){}}
+function bindProfileMemory(){['customerName','contactType','contactValue','customerEmail'].forEach(id=>{const el=$('#'+id);if(el)el.addEventListener('change',saveProfile);if(el)el.addEventListener('blur',saveProfile);});const clear=$('#clearProfile');if(clear)clear.addEventListener('click',()=>{try{localStorage.removeItem(PROFILE_KEY);}catch(e){};['customerName','contactValue','customerEmail','memberContactValue','trackContactValue'].forEach(id=>{if($('#'+id))$('#'+id).value='';});alert(CURRENT_LANGUAGE==='en'?'Saved details have been cleared from this device.':'ลบข้อมูลที่จำไว้ในอุปกรณ์นี้แล้ว');});}
 function API(){return window.SPUTIP_CONFIG?.API_URL||"";}
 async function api(action,payload={}){
   const url=API();
@@ -160,6 +216,8 @@ function applyLanguage(language){
   $$('[data-language]').forEach(btn=>{const active=btn.dataset.language===CURRENT_LANGUAGE;btn.classList.toggle("is-active",active);btn.setAttribute("aria-pressed",String(active));});
   const menuToggle=$("#menuToggle");if(menuToggle)menuToggle.setAttribute("aria-label",CURRENT_LANGUAGE==="en"?"Open menu":"เปิดเมนู");
   refreshContactFields();renderProducts();renderOrderPicker();renderCart();
+  setupCalendars();["desired","redeem"].forEach(renderCalendar);
+  if(CURRENT_MEMBER)updateRedeemUi();
   try{localStorage.setItem("sputipLanguage",CURRENT_LANGUAGE);}catch(e){}
 }
 $$('[data-language]').forEach(btn=>btn.addEventListener("click",()=>applyLanguage(btn.dataset.language)));
@@ -188,8 +246,6 @@ function readContact(typeId,valueId){
   return {contactType,contactValue};
 }
 
-function setMinimumOrderDate(){const field=$("#desiredDate"),min=new Date();min.setHours(0,0,0,0);min.setDate(min.getDate()+CONFIG.minAdvanceDays);field.min=localDateString(min);}
-setMinimumOrderDate();
 $("#year").textContent=new Date().getFullYear();
 $("#menuToggle").addEventListener("click",()=>{
   const nav=$("#mainNav"),open=nav.classList.toggle("open");
@@ -245,14 +301,7 @@ document.addEventListener("click",event=>{
   addToCart(button.dataset.addProduct,1);
   button.classList.add("is-added");
   window.setTimeout(()=>button.classList.remove("is-added"),180);
-  // After adding from the menu, take the customer straight to the order form.
-  const orderSection=$("#order");
-  if(orderSection){
-    orderSection.scrollIntoView({behavior:"smooth",block:"start"});
-    orderSection.classList.remove("order-section-highlight");
-    requestAnimationFrame(()=>orderSection.classList.add("order-section-highlight"));
-    window.setTimeout(()=>orderSection.classList.remove("order-section-highlight"),1100);
-  }
+  // Keep the customer in the cookie menu after adding; cart updates in place.
 });
 
 function addToCart(name,quantity=1){
@@ -305,6 +354,17 @@ function updatePaymentOptions(){
   if(cashOption.disabled&&cashOption.checked){$('input[name="payment"][value="โอนธนาคาร"]').checked=true;updatePaymentOptions();}
 }
 $$('input[name="payment"]').forEach(r=>r.addEventListener("change",updatePaymentOptions));
+
+// Save the original PromptPay QR image to the customer's device.
+const saveQrButton = $("#saveQr");
+if (saveQrButton) saveQrButton.addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = new URL("assets/promptpay-qr.jpg", document.baseURI).href;
+  link.download = "SPUTIP-PromptPay-QR.jpg";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+});
 $("#copyWallet").addEventListener("click",async()=>{
   try{await navigator.clipboard.writeText(CONFIG.walletPhone);$("#copyWallet").textContent=CURRENT_LANGUAGE==="en"?"Copied":"คัดลอกแล้ว";}
   catch{alert(`${CURRENT_LANGUAGE==="en"?"TrueMoney Wallet number":"เบอร์ TrueMoney Wallet"}: ${CONFIG.walletPhone}`);}
@@ -330,12 +390,12 @@ $("#orderForm").addEventListener("submit",async event=>{
   if(area==="ต่างจังหวัด"&&!String(fd.get("shippingAddress")||"").trim()){alert(CURRENT_LANGUAGE==="en"?"Please enter the delivery address.":"กรุณากรอกที่อยู่จัดส่ง");return;}
   if(payment==="เงินสด"&&area!=="สุพรรณบุรี"){alert(CURRENT_LANGUAGE==="en"?"Cash is available for local pickup only.":"เงินสดใช้ได้เฉพาะการรับสินค้าเอง");return;}
   if(payment!=="เงินสด"&&!$("#slip").files[0]){alert(CURRENT_LANGUAGE==="en"?"Please attach your payment slip.":"กรุณาแนบสลิปการชำระเงิน");return;}
-  const desiredDate=String(fd.get("desiredDate")||"");if(!desiredDate||desiredDate<$("#desiredDate").min){alert(CURRENT_LANGUAGE==="en"?"Please choose a date at least 3 days ahead.":"กรุณาเลือกวันรับสินค้าล่วงหน้าอย่างน้อย 3 วัน");return;}
+  const desiredDate=String(fd.get("desiredDate")||"");if(!desiredDate||desiredDate<localDateString(minOrderDate())){alert(CURRENT_LANGUAGE==="en"?"Please choose a date at least 3 days ahead.":"กรุณาเลือกวันรับสินค้าล่วงหน้าอย่างน้อย 3 วัน");return;}
   const submit=$(".submit-button");submit.disabled=true;submit.textContent=CURRENT_LANGUAGE==="en"?"Submitting…":"กำลังส่งคำสั่งซื้อ…";
   try{
     const slipData=payment==="เงินสด"?"":await readFile($("#slip").files[0]);
     const result=await api("createOrder",{
-      name,contactType:contact.contactType,contactValue:contact.contactValue,
+      name,contactType:contact.contactType,contactValue:contact.contactValue,email:String(fd.get("email")||"").trim(),tierConsent:$("#tierConsent").checked,requestKey:makeRequestKey(),
       items:cartState.entries.map(([productName,qty])=>({name:productName,qty})),
       area,pickup:area==="สุพรรณบุรี"?($("#pickupPoint").value==="อื่นๆ"?$("#otherPlace").value.trim():$("#pickupPoint").value):"",
       address:area==="ต่างจังหวัด"?String(fd.get("shippingAddress")||"").trim():"",
@@ -348,29 +408,74 @@ $("#orderForm").addEventListener("submit",async event=>{
       <p>Member ID: <b>${escapeHtml(result.memberId||"—")}</b></p>
       <p>${CURRENT_LANGUAGE==="en"?"Status":"สถานะ"}: ${escapeHtml(statusLabel(result.status))}</p>
       <p class="hint">${CURRENT_LANGUAGE==="en"?"Keep your order number and use the same membership contact to track your order.":"เก็บเลขออเดอร์ไว้ และใช้ข้อมูลสมาชิกเดิมเพื่อตรวจสอบสถานะ"}</p>`;
-    Object.keys(cart).forEach(key=>delete cart[key]);form.reset();$("#slipPreview").replaceChildren();
-    $("#orderSuccess").scrollIntoView({behavior:"smooth",block:"center"});toggleLocation();applyLanguage(CURRENT_LANGUAGE);
+    saveProfile();Object.keys(cart).forEach(key=>delete cart[key]);form.reset();$("#slipPreview").replaceChildren();
+    restoreProfile();$("#orderSuccess").scrollIntoView({behavior:window.matchMedia("(max-width: 760px)").matches?"auto":"smooth",block:"center"});toggleLocation();applyLanguage(CURRENT_LANGUAGE);loadTierList();
   }catch(error){alert(localizeError(error.message||"ส่งคำสั่งซื้อไม่สำเร็จ"));}
   finally{submit.disabled=false;submit.textContent=t("submitOrder");}
 });
 function paymentLabel(payment){if(CURRENT_LANGUAGE==="en")return ({"โอนธนาคาร":"Bank transfer","เงินสด":"Cash"})[payment]||payment;return ({"โอนธนาคาร":"โอนธนาคาร","เงินสด":"เงินสด"})[payment]||payment;}
 function statusLabel(status){if(CURRENT_LANGUAGE==="en")return ({"รอตรวจสอบ":"Pending review","ยืนยันแล้ว":"Confirmed","กำลังทำ":"Preparing","พร้อมรับ/จัดส่ง":"Ready for pickup / delivery","สำเร็จ / รับสินค้าแล้ว":"Completed / collected","ยกเลิก":"Cancelled"})[status]||status;return status;}
 
-$("#lookupMember").addEventListener("click",async()=>{
-  let contact;try{contact=readContact("memberContactType","memberContactValue");}catch(error){alert(localizeError(error.message));return;}
-  const button=$("#lookupMember");button.disabled=true;
-  try{
-    const member=await api("lookupMember",contact);
-    $("#memberDisplayName").textContent=member.name||member.contactValue||"YOUR NAME";
-    $("#memberIdDisplay").textContent=member.id||"—";
-    $("#pointsValue").textContent=Number(member.points)||0;
-    $("#pointsProgress").style.width=`${Math.min(100,(Number(member.points)||0)/CONFIG.rewardPoints*100)}%`;
-    $("#pointsMessage").textContent=member.canRedeem
-      ?(CURRENT_LANGUAGE==="en"?"You can redeem one free Original Cookie. Please contact the shop.":"คุณมีสิทธิ์แลก Original Cookie ฟรี 1 ชิ้นแล้ว กรุณาแจ้งร้าน")
-      :(CURRENT_LANGUAGE==="en"?`Earn ${member.needed} more points to redeem a free Original Cookie.`:`สะสมอีก ${member.needed} แต้ม เพื่อแลก Original Cookie ฟรี 1 ชิ้น`);
-  }catch(error){alert(localizeError(error.message||"ตรวจสอบสมาชิกไม่สำเร็จ"));}
+function updateRedeemUi(){
+  const points=Number(CURRENT_MEMBER?.points)||0,max=Math.min(99,Math.floor(points/CONFIG.rewardPoints));REDEEM_QTY=Math.max(1,Math.min(REDEEM_QTY,Math.max(1,max)));
+  $('#redeemQty').textContent=String(REDEEM_QTY);$('#redeemCost').textContent=CURRENT_LANGUAGE==='en'?`Uses ${REDEEM_QTY*CONFIG.rewardPoints} points`:`ใช้ ${REDEEM_QTY*CONFIG.rewardPoints} แต้ม`;
+  $('#redeemMinus').disabled=REDEEM_QTY<=1;$('#redeemPlus').disabled=REDEEM_QTY>=max;$('#redeemButton').disabled=max<1||!$('#redeemArea').value;
+}
+function renderHistory(rows){
+  const box=$('#purchaseHistory');box.replaceChildren();if(!rows.length){const p=document.createElement('p');p.className='hint';p.textContent=CURRENT_LANGUAGE==='en'?'No orders found yet.':'ยังไม่มีประวัติการสั่งซื้อ';box.append(p);return;}
+  rows.forEach(order=>{const card=document.createElement('article');card.className='history-item';const head=document.createElement('div');head.className='history-head';const id=document.createElement('b');id.textContent=order.id;const status=document.createElement('span');status.textContent=statusLabel(order.status);head.append(id,status);const meta=document.createElement('p');meta.textContent=`${formatDate(order.createdAt||order.date)} · ${money(order.total)}`;const items=document.createElement('p');items.textContent=(order.items||[]).map(item=>`${item.name} × ${item.qty}`).join(', ');const earned=document.createElement('p');earned.textContent=(CURRENT_LANGUAGE==='en'?'Points earned: ':'แต้มที่ได้รับ: ')+(Number(order.points)||0);const details=document.createElement('p');details.textContent=order.area==='ต่างจังหวัด'?(CURRENT_LANGUAGE==='en'?'Delivery':'จัดส่งต่างจังหวัด'):(CURRENT_LANGUAGE==='en'?'Pickup: ':'รับสินค้า: ')+(order.pickup||'');const track=document.createElement('button');track.type='button';track.className='text-button';track.textContent=CURRENT_LANGUAGE==='en'?'Track this order':'ติดตามคำสั่งซื้อนี้';track.addEventListener('click',()=>{$('#trackOrderId').value=order.id;$('#trackContactType').value=CURRENT_MEMBER.contactType;$('#trackContactValue').value=CURRENT_MEMBER.contactValue;refreshContactFields();location.hash='#track';$('#trackOrderBtn').click();});card.append(head,meta,items,details,earned,track);if(order.sellerMessage){const msg=document.createElement('p');msg.className='history-message';msg.textContent=(CURRENT_LANGUAGE==='en'?'Shop message: ':'ข้อความจากร้าน: ')+order.sellerMessage;card.append(msg);}box.append(card);});
+}
+async function loadMemberHistory(){if(!CURRENT_MEMBER)return;const rows=await api('memberHistory',{contactType:CURRENT_MEMBER.contactType,contactValue:CURRENT_MEMBER.contactValue});renderHistory(rows);}
+async function refreshMember(){if(!CURRENT_MEMBER)return;const fresh=await api('lookupMember',{contactType:CURRENT_MEMBER.contactType,contactValue:CURRENT_MEMBER.contactValue});CURRENT_MEMBER=fresh;$('#pointsValue').textContent=String(fresh.points);$('#pointsProgress').style.width=`${Math.min(100,(fresh.points%CONFIG.rewardPoints)/CONFIG.rewardPoints*100)}%`;
+  $('#pointsMessage').textContent=CURRENT_LANGUAGE==='en'?`${fresh.points} redeemable points · ${fresh.lifetimePoints} lifetime points`:`มี ${fresh.points} แต้มที่ใช้แลกได้ · Lifetime Points ${fresh.lifetimePoints} แต้ม`;
+  $('#memberDisplayName').textContent=fresh.name||'COOKIE LOVER';$('#memberIdDisplay').textContent=fresh.id||'—';$('#memberNickname').value=fresh.name||'';$('#memberEmail').value=fresh.email||'';$('#memberTierConsent').checked=!!fresh.tierConsent;$('#memberTools').classList.remove('hidden');updateRedeemUi();await loadMemberHistory();
+}
+$('#lookupMember').addEventListener('click',async()=>{
+  let contact;try{contact=readContact('memberContactType','memberContactValue');}catch(error){alert(localizeError(error.message));return;}
+  const button=$('#lookupMember');button.disabled=true;
+  try{CURRENT_MEMBER={...contact};await refreshMember();}catch(error){$('#memberTools').classList.add('hidden');alert(localizeError(error.message||'ตรวจสอบสมาชิกไม่สำเร็จ'));}
   finally{button.disabled=false;}
 });
+$('#redeemMinus').addEventListener('click',()=>{REDEEM_QTY=Math.max(1,REDEEM_QTY-1);updateRedeemUi();});
+$('#redeemPlus').addEventListener('click',()=>{REDEEM_QTY=Math.min(99,Math.floor((Number(CURRENT_MEMBER?.points)||0)/CONFIG.rewardPoints),REDEEM_QTY+1);updateRedeemUi();});
+$('#redeemArea').addEventListener('change',()=>{
+  const area=$('#redeemArea').value;$('#redeemPickupWrap').classList.toggle('hidden',area!=='สุพรรณบุรี');$('#redeemAddressWrap').classList.toggle('hidden',area!=='ต่างจังหวัด');$('#redeemSlipWrap').classList.toggle('hidden',area!=='ต่างจังหวัด');$('#redeemPaymentWrap').classList.toggle('hidden',area!=='ต่างจังหวัด');
+  if(area!=='ต่างจังหวัด'){$('#redeemPayment').value='ไม่ต้องชำระ';$('#redeemSlip').value='';}
+  else if($('#redeemPayment').value==='ไม่ต้องชำระ'){$('#redeemPayment').value='โอนธนาคาร';}
+  updateRedeemUi();
+});
+$('#redeemPickup').addEventListener('change',()=>$('#redeemOtherWrap').classList.toggle('hidden',$('#redeemPickup').value!=='อื่นๆ'));
+$('#redeemPayment').addEventListener('change',()=>{});
+$('#redeemButton').addEventListener('click',async()=>{
+  if(!CURRENT_MEMBER)return;const area=$('#redeemArea').value;if(!area){alert(CURRENT_LANGUAGE==='en'?'Choose pickup or delivery.':'กรุณาเลือกพื้นที่รับสินค้า');return;}
+  const date=$('#redeemDate').value;if(!date||date<localDateString(minOrderDate())){alert(CURRENT_LANGUAGE==='en'?'Choose a date at least 3 days ahead.':'กรุณาเลือกวันล่วงหน้าอย่างน้อย 3 วัน');return;}
+  if(area==='สุพรรณบุรี'&&!$('#redeemPickup').value){alert(CURRENT_LANGUAGE==='en'?'Choose a pickup point.':'กรุณาเลือกจุดรับสินค้า');return;}
+  if(area==='สุพรรณบุรี'&&$('#redeemPickup').value==='อื่นๆ'&&!$('#redeemOther').value.trim()){alert(CURRENT_LANGUAGE==='en'?'Enter the pickup location.':'กรุณาระบุสถานที่นัดรับ');return;}
+  if(area==='ต่างจังหวัด'&&!$('#redeemAddress').value.trim()){alert(CURRENT_LANGUAGE==='en'?'Enter your delivery address.':'กรุณากรอกที่อยู่จัดส่ง');return;}
+  let slipData='';if(area==='ต่างจังหวัด'){if(!$('#redeemSlip').files[0]){alert(CURRENT_LANGUAGE==='en'?'Attach the shipping payment slip.':'กรุณาแนบสลิปค่าจัดส่ง');return;}try{slipData=await readFile($('#redeemSlip').files[0]);}catch(e){alert(e.message);return;}}
+  const button=$('#redeemButton');button.disabled=true;button.textContent=CURRENT_LANGUAGE==='en'?'Submitting…':'กำลังส่งคำสั่งแลกแต้ม…';
+  try{const result=await api('redeemReward',{contactType:CURRENT_MEMBER.contactType,contactValue:CURRENT_MEMBER.contactValue,qty:REDEEM_QTY,area,pickup:area==='สุพรรณบุรี'?($('#redeemPickup').value==='อื่นๆ'?$('#redeemOther').value.trim():$('#redeemPickup').value):'',address:area==='ต่างจังหวัด'?$('#redeemAddress').value.trim():'',desiredDate:date,payment:area==='ต่างจังหวัด'?$('#redeemPayment').value:'ไม่ต้องชำระ',slipData,requestKey:makeRequestKey()});
+    $('#redeemResult').textContent=(CURRENT_LANGUAGE==='en'?'Redemption order ':'ส่งคำสั่งแลกแต้มแล้ว เลขออเดอร์ ')+result.id+(CURRENT_LANGUAGE==='en'?'. Remaining points: ':'. แต้มคงเหลือ: ')+result.points;
+    $('#redeemArea').value='';$('#redeemPickup').value='';$('#redeemAddress').value='';$('#redeemDate').value='';$('#redeemDateLabel').textContent=t('monthSelect');$('#redeemSlip').value='';$('#redeemPayment').value='ไม่ต้องชำระ';$('#redeemPickupWrap').classList.add('hidden');$('#redeemAddressWrap').classList.add('hidden');$('#redeemSlipWrap').classList.add('hidden');$('#redeemPaymentWrap').classList.remove('hidden');
+    await refreshMember();loadTierList();
+  }catch(error){alert(localizeError(error.message||'แลกแต้มไม่สำเร็จ'));}
+  finally{button.textContent=t('redeemNow');updateRedeemUi();}
+});
+$('#historyButton').addEventListener('click',async()=>{try{await loadMemberHistory();}catch(e){alert(localizeError(e.message));}});
+$('#saveMemberSettings').addEventListener('click',async()=>{
+  if(!CURRENT_MEMBER)return;const button=$('#saveMemberSettings');button.disabled=true;
+  try{await api('updateMemberSettings',{...CURRENT_MEMBER,name:$('#memberNickname').value.trim(),email:$('#memberEmail').value.trim(),tierConsent:$('#memberTierConsent').checked});await refreshMember();loadTierList();alert(CURRENT_LANGUAGE==='en'?'Member details saved.':'บันทึกข้อมูลสมาชิกแล้ว');}
+  catch(e){alert(localizeError(e.message));}finally{button.disabled=false;}
+});
+
+async function loadTierList(){
+  try{const data=await api('getTierList');const productBox=$('#popularRanking'),customerBox=$('#customerRanking');if(!productBox||!customerBox)return;productBox.replaceChildren();customerBox.replaceChildren();
+    (data.products||[]).forEach((item,i)=>{const row=document.createElement('div');row.className='ranking-row';const rank=document.createElement('span');rank.className='ranking-number';rank.textContent=String(i+1);const name=document.createElement('b');name.textContent=item.name;const count=document.createElement('strong');count.textContent=CURRENT_LANGUAGE==='en'?`${item.quantity} sold`:`${item.quantity} ชิ้น`;row.append(rank,name,count);productBox.append(row);});
+    (data.customers||[]).forEach((item,i)=>{const row=document.createElement('div');row.className='ranking-row';const rank=document.createElement('span');rank.className='ranking-number';rank.textContent=String(i+1);const name=document.createElement('b');name.textContent=item.name;const count=document.createElement('strong');count.textContent=`${item.lifetimePoints} pts`;row.append(rank,name,count);customerBox.append(row);});
+    if(!productBox.children.length)productBox.textContent=CURRENT_LANGUAGE==='en'?'Rankings appear after completed orders.':'อันดับจะแสดงเมื่อมีคำสั่งซื้อที่สำเร็จ';
+    if(!customerBox.children.length)customerBox.textContent=CURRENT_LANGUAGE==='en'?'No opted-in members yet.':'ยังไม่มีสมาชิกที่ยินยอมแสดงใน Tier List';
+  }catch(e){console.warn('Tier list unavailable',e);}
+}
 
 $("#trackOrderBtn").addEventListener("click",async()=>{
   const id=$("#trackOrderId").value.trim();if(!id){alert(CURRENT_LANGUAGE==="en"?"Please enter your order number.":"กรุณากรอกเลขออเดอร์");return;}
@@ -381,8 +486,11 @@ $("#trackOrderBtn").addEventListener("click",async()=>{
     box.innerHTML=`<div class="track-result-card"><b>${CURRENT_LANGUAGE==="en"?"Order":"ออเดอร์"} ${escapeHtml(result.id)}</b>
       <p>${CURRENT_LANGUAGE==="en"?"Status":"สถานะ"}: <strong>${escapeHtml(statusLabel(result.status))}</strong></p>
       <p>${CURRENT_LANGUAGE==="en"?"Requested date":"วันที่รับสินค้า"}: ${escapeHtml(formatDate(result.date))}</p>
+      <p>${CURRENT_LANGUAGE==="en"?"Items":"รายการ"}: ${escapeHtml((result.items||[]).map(x=>`${x.name} × ${x.qty}`).join(', '))}</p>
+      <p>${CURRENT_LANGUAGE==="en"?"Delivery":"การรับสินค้า"}: ${escapeHtml(result.area==='ต่างจังหวัด'?(CURRENT_LANGUAGE==='en'?'Delivery':'จัดส่งต่างจังหวัด'):(result.pickup|| (CURRENT_LANGUAGE==='en'?'Pickup':'รับสินค้าเอง')))}</p>
       <p>${CURRENT_LANGUAGE==="en"?"Total":"ยอดรวม"}: ${money(result.total)}</p>
-      <p>${CURRENT_LANGUAGE==="en"?"Payment":"ชำระเงิน"}: ${escapeHtml(paymentLabel(result.payment))}</p></div>`;
+      <p>${CURRENT_LANGUAGE==="en"?"Payment":"ชำระเงิน"}: ${escapeHtml(paymentLabel(result.payment))}</p>
+      ${result.sellerMessage?`<p class="history-message"><b>${escapeHtml(t('orderMessage'))}:</b> ${escapeHtml(result.sellerMessage)}</p>`:''}</div>`;
   }catch(error){box.textContent=localizeError(error.message||"ไม่พบคำสั่งซื้อ");}
   finally{button.disabled=false;}
 });
@@ -400,13 +508,13 @@ async function loadProducts(){
 }
 
 function initialize(){
-  setMinimumOrderDate();
   $("#year").textContent=new Date().getFullYear();
   updateContactField("contactType","contactValue","contactValueLabel");
   updateContactField("memberContactType","memberContactValue","memberContactValueLabel");
   updateContactField("trackContactType","trackContactValue","trackContactValueLabel");
+  setupCalendars();restoreProfile();bindProfileMemory();
   updatePaymentOptions();renderProducts();renderOrderPicker();renderCart();
-  loadProducts();
+  loadProducts();loadTierList();
 }
 applyLanguage(CURRENT_LANGUAGE);
 initialize();
