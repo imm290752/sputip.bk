@@ -37,7 +37,7 @@
           <button type="button" class="language-button is-active" data-language="th" aria-pressed="true">TH</button>
           <button type="button" class="language-button" data-language="en" aria-pressed="false">EN</button>
         </div>
-        <a class="cart-pill" href="#order" aria-label="Shopping cart">
+        <a class="cart-pill" href="#orderStep2" aria-label="Shopping cart">
           <svg class="cart-icon" viewBox="0 0 28 28" aria-hidden="true">
             <path d="M3 5h3l2.2 12.1a2 2 0 0 0 2 1.7h10.9a2 2 0 0 0 1.9-1.4L26 9H7"/>
             <circle cx="11" cy="23" r="1.7"/><circle cx="21" cy="23" r="1.7"/>
@@ -59,14 +59,13 @@
             <a class="hero-howto" href="#howto" data-i18n="howToOrder">วิธีสั่งซื้อ</a>
           </div>
         </div>
-        <aside class="hero-cookie-card" aria-label="Freshly baked cookie club">
-          <div class="hero-card-top"><span>THE COOKIE CLUB</span><span>EST. WITH LOVE</span></div>
-          <div class="hero-card-center">
-            <span>A LITTLE JOY IN EVERY BITE</span>
-            <strong>Freshly<br>baked.</strong>
-            <em>Made to make your day ✦</em>
+        <aside class="hero-cookie-card hero-tier-card" aria-label="SPUTIP Tier List preview">
+          <div class="hero-card-top"><span>SPUTIP TIER LIST</span><span>COOKIE CLUB</span></div>
+          <div class="hero-tier-columns">
+            <div><span class="hero-tier-label" data-i18n="popularCookies">คุกกี้ยอดนิยม</span><div id="heroPopularRanking" class="hero-ranking-list"><span>—</span></div></div>
+            <div><span class="hero-tier-label" data-i18n="topCustomers">สมาชิกที่สะสมแต้มสูงสุด</span><div id="heroCustomerRanking" class="hero-ranking-list"><span>—</span></div></div>
           </div>
-          <div class="hero-card-flavours"><span><i class="flavour-dot original"></i>ORIGINAL</span><span><i class="flavour-dot chocolate"></i>CHOCOLATE</span><span><i class="flavour-dot matcha"></i>MATCHA</span></div>
+          <a class="hero-tier-link" href="#tier" data-i18n="navTier">อันดับร้าน</a>
         </aside>
       </section>
 
@@ -100,17 +99,17 @@
                   </select>
                 </label>
                 <label class="full" id="contactValueLabel"><span data-i18n="instagramUsername">Instagram Username</span>
-                  <input name="contactValue" id="contactValue" required maxlength="100" placeholder="@yourusername" autocomplete="username">
+                  <input name="contactValue" id="contactValue" required maxlength="100" placeholder="@yourusername" autocomplete="username" autocapitalize="none" spellcheck="false">
                 </label>
                 <label class="full"><span data-i18n="emailOptional">อีเมล (ไม่บังคับ)</span>
                   <input name="email" id="customerEmail" type="email" maxlength="120" autocomplete="email" placeholder="ใช้รับแจ้งเตือนสถานะคำสั่งซื้อ (ถ้าต้องการ)" data-placeholder-th="ใช้รับแจ้งเตือนสถานะคำสั่งซื้อ (ถ้าต้องการ)" data-placeholder-en="For order status email updates (optional)">
                 </label>
               </div>
-              <label class="consent-row"><input type="checkbox" id="tierConsent" name="tierConsent" value="yes"><span data-i18n="tierConsent">ยินยอมให้แสดงชื่อเล่นและแต้มตลอดชีพใน Tier List ของร้าน (ไม่แสดงข้อมูลติดต่อ)</span></label>
+              <label class="consent-row"><input type="checkbox" id="tierConsent" name="tierConsent" value="no" checked><span data-i18n="tierConsent">ไม่ยินยอมให้แสดงใน Tier List ของร้าน</span></label>
               <p class="hint" data-i18n="membershipHint">เลือกข้อมูลติดต่อเพียง 1 อย่าง ข้อมูลนี้จะใช้สมัครสมาชิก ตรวจสอบแต้ม และติดตามคำสั่งซื้อ</p><button class="text-button" id="clearProfile" type="button" data-i18n="clearProfile">ลบข้อมูลที่จำไว้ในอุปกรณ์นี้</button>
             </section>
 
-            <section class="form-card panel">
+            <section class="form-card panel" id="orderStep2">
               <h3><span class="step-number">02</span><span data-i18n="chooseYourCookies">เลือกคุกกี้</span></h3>
               <div class="order-picker">
                 <div class="picker-heading">
@@ -149,7 +148,7 @@
                   <textarea name="shippingAddress" id="shippingAddress" rows="4" placeholder="บ้านเลขที่ ถนน ตำบล/แขวง อำเภอ/เขต จังหวัด รหัสไปรษณีย์" data-placeholder-th="บ้านเลขที่ ถนน ตำบล/แขวง อำเภอ/เขต จังหวัด รหัสไปรษณีย์" data-placeholder-en="House no., street, subdistrict, district, province and postal code"></textarea>
                 </label>
               </div>
-              <label><span data-i18n="desiredDate">วันที่ต้องการรับสินค้า / วันที่จัดส่ง</span>
+              <label><span id="desiredDateTitle" data-i18n="desiredDate">วันที่ต้องจัดส่ง / วันที่นัดรับสินค้า</span>
                 <div class="datepicker" id="mainDatePicker">
                   <input type="hidden" name="desiredDate" id="desiredDate">
                   <button type="button" class="date-picker-trigger" id="desiredDateToggle" aria-expanded="false"><span id="desiredDateLabel">เลือกวันที่</span><span aria-hidden="true">▾</span></button>
@@ -171,7 +170,7 @@
               <div id="summaryLines"><p class="muted" data-i18n="emptyCart">ยังไม่มีสินค้าในตะกร้า</p></div>
               <div class="summary-total"><span data-i18n="subtotal">ยอดรวมสินค้า</span><strong id="subtotal">฿0</strong></div>
               <div class="summary-total"><span data-i18n="shippingFee">ค่าจัดส่ง</span><strong id="shippingFee">฿0</strong></div>
-              <div class="summary-grand"><span>TOTAL</span><strong id="grandTotal">฿0</strong></div>
+              <div class="summary-grand"><span data-i18n="total">ยอดสุทธิ</span><strong id="grandTotal">฿0</strong></div>
               <p class="hint" data-i18n="shippingHint">รับสินค้าเองฟรี · จัดส่งต่างจังหวัด 40 บาท</p>
             </section>
 
@@ -269,7 +268,7 @@
               </select>
             </label>
             <label id="memberContactValueLabel"><span data-i18n="instagramUsername">Instagram Username</span>
-              <input id="memberContactValue" placeholder="@yourusername" autocomplete="username">
+              <input id="memberContactValue" placeholder="@yourusername" autocomplete="username" autocapitalize="none" spellcheck="false">
             </label>
             <button class="button button-dark" id="lookupMember" type="button" data-i18n="checkPoints">CHECK MY POINTS</button>
             <div class="points-display"><strong id="pointsValue">—</strong><span>POINTS</span></div>
@@ -288,7 +287,7 @@
               <label><span data-i18n="chooseArea">เลือกพื้นที่รับสินค้า</span><select id="redeemArea"><option value="">-- เลือกพื้นที่ --</option><option value="สุพรรณบุรี">รับสินค้าในจังหวัดสุพรรณบุรี</option><option value="ต่างจังหวัด">จัดส่งต่างจังหวัด</option></select></label>
               <div id="redeemPickupWrap" class="hidden"><label><span data-i18n="pickupPoint">เลือกจุดรับสินค้า</span><select id="redeemPickup"><option value="">-- เลือกจุดรับ --</option><option value="โรงเรียนสหวิทย์">โรงเรียนสหวิทย์</option><option value="โรงเรียนสงวนหญิง">โรงเรียนสงวนหญิง</option><option value="อื่นๆ">อื่นๆ</option></select></label><label id="redeemOtherWrap" class="hidden"><span data-i18n="customPickup">ระบุสถานที่นัดรับ</span><input id="redeemOther"></label></div>
               <label id="redeemAddressWrap" class="hidden"><span data-i18n="shippingAddress">ที่อยู่จัดส่ง</span><textarea id="redeemAddress" rows="3"></textarea></label>
-              <label><span data-i18n="desiredDate">วันที่ต้องการรับสินค้า / วันที่จัดส่ง</span><div class="datepicker" id="redeemDatePicker"><input type="hidden" id="redeemDate"><button type="button" class="date-picker-trigger" id="redeemDateToggle"><span id="redeemDateLabel">เลือกวันที่</span><span aria-hidden="true">▾</span></button><div class="date-popover hidden" id="redeemDatePopover"><div class="calendar-header"><button type="button" id="redeemDatePrev">‹</button><strong id="redeemDateMonth"></strong><button type="button" id="redeemDateNext">›</button></div><div class="calendar-weekdays" id="redeemDateWeekdays"></div><div class="calendar-days" id="redeemDateDays"></div></div></div></label>
+              <label><span id="redeemDateTitle" data-i18n="desiredDate">วันที่ต้องจัดส่ง / วันที่นัดรับสินค้า</span><div class="datepicker" id="redeemDatePicker"><input type="hidden" id="redeemDate"><button type="button" class="date-picker-trigger" id="redeemDateToggle"><span id="redeemDateLabel">เลือกวันที่</span><span aria-hidden="true">▾</span></button><div class="date-popover hidden" id="redeemDatePopover"><div class="calendar-header"><button type="button" id="redeemDatePrev">‹</button><strong id="redeemDateMonth"></strong><button type="button" id="redeemDateNext">›</button></div><div class="calendar-weekdays" id="redeemDateWeekdays"></div><div class="calendar-days" id="redeemDateDays"></div></div></div></label>
               <label id="redeemPaymentWrap"><span data-i18n="payment">การชำระเงิน</span><select id="redeemPayment"><option value="ไม่ต้องชำระ">ไม่ต้องชำระ (รับเอง)</option><option value="โอนธนาคาร">โอนธนาคาร / PromptPay</option><option value="TrueMoney Wallet">TrueMoney Wallet</option></select></label>
               <div id="redeemSlipWrap" class="hidden"><p class="hint" data-i18n="redeemShipping">ค่าจัดส่ง 40 บาท ต้องชำระล่วงหน้า</p><img class="promptpay-qr" src="assets/promptpay-qr.jpg" alt="PromptPay QR Code"><label><span data-i18n="paymentSlip">แนบสลิปการชำระเงิน</span><input type="file" id="redeemSlip" accept="image/png,image/jpeg,image/webp"></label></div>
               <button class="button button-dark" id="redeemButton" type="button" disabled data-i18n="redeemNow">แลกแต้มและส่งคำสั่งซื้อ</button>
@@ -302,7 +301,7 @@
                 <h4 data-i18n="memberPreferences">ข้อมูลสมาชิก</h4>
                 <label><span data-i18n="recipientName">ชื่อผู้รับ</span><input id="memberNickname" maxlength="80"></label>
                 <label><span data-i18n="emailOptional">อีเมล (ไม่บังคับ)</span><input type="email" id="memberEmail"></label>
-                <label class="consent-row"><input type="checkbox" id="memberTierConsent"><span data-i18n="tierConsent">ยินยอมให้แสดงชื่อเล่นและแต้มตลอดชีพใน Tier List ของร้าน (ไม่แสดงข้อมูลติดต่อ)</span></label>
+                <label class="consent-row"><input type="checkbox" id="memberTierConsent" checked><span data-i18n="tierConsent">ไม่ยินยอมให้แสดงใน Tier List ของร้าน</span></label>
                 <button class="button button-light" id="saveMemberSettings" type="button" data-i18n="saveSettings">บันทึกข้อมูลสมาชิก</button>
                 <p class="tiny" data-i18n="lifetimePointsNote">Lifetime Points คือแต้มที่เคยได้รับทั้งหมด ใช้จัดอันดับและไม่ลดลงเมื่อแลกแต้ม</p>
               </div>
@@ -326,7 +325,7 @@
         </div>
         <div class="track-card panel">
           <label><span data-i18n="orderNumber">เลขคำสั่งซื้อ</span>
-            <input id="trackOrderId" placeholder="เช่น meowjao_01" data-placeholder-th="เช่น meowjao_01" data-placeholder-en="e.g. meowjao_01">
+            <input id="trackOrderId" placeholder="ข้อมูลการติดต่อ_ลำดับออร์เดอร์" data-placeholder-th="ข้อมูลการติดต่อ_ลำดับออร์เดอร์" data-placeholder-en="Contact information_Order number">
           </label>
           <label><span data-i18n="membershipContact">ข้อมูลที่ใช้สมัครสมาชิก</span>
             <select id="trackContactType">
@@ -336,7 +335,7 @@
             </select>
           </label>
           <label id="trackContactValueLabel"><span data-i18n="instagramUsername">Instagram Username</span>
-            <input id="trackContactValue" placeholder="@yourusername" autocomplete="username">
+            <input id="trackContactValue" placeholder="@yourusername" autocomplete="username" autocapitalize="none" spellcheck="false">
           </label>
           <button class="button button-dark" id="trackOrderBtn" type="button" data-i18n="checkStatus">CHECK ORDER STATUS</button>
           <div id="trackResult" class="track-result" aria-live="polite"></div>

@@ -1,4 +1,4 @@
-// ตั้งค่า URL ของ Google Apps Script Web App สำหรับ SPUTIP
+// SPUTIP Google Apps Script Web App endpoint
 window.SPUTIP_CONFIG = {
-  API_URL: "https://script.google.com/macros/s/AKfycbygR9PwUXcGav_fJPDzWhMNXxnDlpAm1cIshW2jlcS7S1Eqwkx0Py0LLNwWv4jqzWwh/exec"
+  API_URL: "https://script.google.com/macros/s/AKfycbz5xkuHSYTKuA05LreU5XMGB2d8BpmB6-tFUsTr_0nNGyw_kx05WmSRsiCkdQNyXEKM/exec"
 };
