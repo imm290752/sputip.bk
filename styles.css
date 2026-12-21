@@ -102,7 +102,7 @@ nav a:hover{color:var(--pink-deep);transform:translateY(-1px)}
 .hero-card-flavours{display:flex;justify-content:center;flex-wrap:wrap;gap:13px;padding-top:16px;border-top:1px dashed rgba(107,80,77,.35)}
 .hero-card-flavours span{display:flex;align-items:center;gap:6px;font:600 9px 'Fredoka',sans-serif;letter-spacing:.8px}
 .flavour-dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:var(--brown)}
-.flavour-dot.chocolate{background:var(--brown)}.flavour-dot.matcha{background:var(--blue);border:1px solid var(--brown)}
+.flavour-dot.chocolate{background:#49332f}.flavour-dot.matcha{background:#c9e5f1;border:1px solid #8eb7c7}
 /* Section rhythm */
 .section{padding-top:76px}
 .section-heading{margin:0 auto 28px;text-align:center;max-width:850px}
@@ -360,7 +360,7 @@ footer small{font:400 13px 'Itim',cursive}
 .consent-row{display:flex;align-items:flex-start;gap:10px;margin:12px 0;color:var(--brown);font:400 14px/1.45 'Itim',cursive}
 .consent-row input{width:18px;height:18px;min-width:18px;margin:2px 0 0;accent-color:var(--brown)}
 .text-button{padding:3px 0;border:0;background:transparent;color:var(--brown);font:400 13px 'Itim',cursive;text-decoration:underline;text-underline-offset:3px}
-.text-button:hover{color:var(--brown)}
+.text-button:hover{color:#49332f}
 .datepicker{position:relative;width:100%}
 .date-picker-trigger{width:100%;min-height:47px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid color-mix(in srgb,var(--brown) 48%,transparent);border-radius:12px;background:var(--cream);color:var(--brown);font:400 16px 'Itim',cursive;text-align:left}
 .date-popover{position:absolute;left:0;right:0;top:calc(100% + 7px);z-index:25;padding:12px;border:1px solid var(--brown);border-radius:15px;background:var(--cream);box-shadow:0 8px 24px rgba(107,80,77,.16)}
@@ -405,11 +405,11 @@ footer small{font:400 13px 'Itim',cursive}
 .phone-icon{background:var(--cream-pink)}
 .contact-icon svg{width:35px;height:35px;stroke-width:1.8}
 .contact-icon:after{content:'♥';position:absolute;right:-4px;top:-5px;width:18px;height:18px;display:grid;place-items:center;border-radius:50%;background:var(--cream);border:1px solid var(--brown);color:var(--brown);font:400 10px 'Itim',cursive}
-.instagram-icon:after{content:'✦';font-size:13px}
 
-/* Mobile scroll performance: disable animated scrolling while retaining the sticky navigation. */
+/* Mobile scroll performance: avoid animated scrolling and sticky layers on small screens. */
 @media(max-width:760px){
   html{scroll-behavior:auto;scroll-padding-top:12px}
+  .topbar{position:relative;top:auto;will-change:auto}
   .order-layout{display:block}
   .member-tool-grid,.tier-grid{grid-template-columns:1fr}
   .member-tools{padding:16px}
@@ -437,26 +437,67 @@ footer small{font:400 13px 'Itim',cursive}
   *,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
 
+/* SPUTIP Tier List hero card */
+.hero-tier-card{transform:none;min-height:315px;background:var(--cream);padding:22px 24px 19px;gap:13px}
+.hero-tier-card .hero-card-top{padding-bottom:12px}
+.hero-tier-heading{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:9px;text-align:left}
+.hero-tier-sparkle{grid-row:span 2;width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--brown);border-radius:50%;background:var(--pink-soft);font-size:22px}
+.hero-tier-heading strong{font:600 25px 'Fredoka',sans-serif;letter-spacing:1px}
+.hero-tier-heading small{font:400 13px 'Itim',cursive}
+.hero-tier-columns{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
+.hero-tier-columns>div{min-width:0;padding:10px;border:1px dashed color-mix(in srgb,var(--brown) 35%,transparent);border-radius:14px;background:var(--cream-soft)}
+.hero-tier-columns>div>b{display:block;margin-bottom:7px;font:400 14px 'Itim',cursive}
+.hero-ranking{display:grid;gap:5px;min-width:0}
+.hero-ranking-row{display:grid;grid-template-columns:19px minmax(0,1fr) auto;align-items:center;gap:5px;min-width:0;font:400 12px 'Itim',cursive}
+.hero-ranking-row i{width:18px;height:18px;display:grid;place-items:center;border-radius:50%;background:var(--pink-soft);font-style:normal;font-size:11px}
+.hero-ranking-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+.hero-ranking-row small{font-size:10px;white-space:nowrap}
+.hero-tier-link{align-self:flex-end;color:var(--brown);font:400 14px 'Itim',cursive;text-decoration:none}
+.hero-tier-link:hover{text-decoration:underline;text-underline-offset:3px}
 
-/* Hero Tier List preview replaces the old freshly-baked promotional card. */
-.hero-tier-card{transform:none;min-height:315px;gap:14px;background:var(--cream)}
-.hero-tier-columns{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1;min-height:0}
-.hero-tier-columns>div{min-width:0;padding:10px;border:1px dashed rgba(107,80,77,.35);border-radius:14px;background:var(--cream-soft)}
-.hero-tier-label{display:block;margin-bottom:8px;font:400 15px 'Itim',cursive}
-.hero-ranking-list{display:grid;gap:6px}
-.hero-ranking-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:5px;font:400 12px 'Itim',cursive}
-.hero-ranking-row .ranking-number{width:20px;height:20px;font-size:11px}
-.hero-ranking-row b{overflow-wrap:anywhere;font-weight:400}
-.hero-ranking-row strong{font-size:11px;white-space:nowrap;font-weight:400}
-.hero-tier-link{align-self:flex-end;color:var(--brown);font:400 15px 'Itim',cursive;text-underline-offset:4px}
-#orderStep2{scroll-margin-top:125px}
-.track-result-card a{color:var(--brown);text-decoration:underline;text-underline-offset:3px}
+/* Clearer ranking empty states and order tracking details */
+.ranking-empty{margin:0;padding:17px 12px;border:1px dashed color-mix(in srgb,var(--brown) 30%,transparent);border-radius:12px;background:var(--cream-soft);text-align:center;font:400 14px/1.5 'Itim',cursive;color:var(--brown)}
+.track-result-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+.track-status{padding:5px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--brown) 30%,transparent);background:var(--pink-soft);font-size:13px}
+.tracking-link{display:inline-flex;padding:7px 12px;border-radius:999px;background:var(--brown);color:var(--cream);text-decoration:none}
+.tracking-auto-note{margin-top:12px!important;padding-top:8px;border-top:1px dashed color-mix(in srgb,var(--brown) 25%,transparent);font-size:12px!important;opacity:.8}
+#orderProductGrid{scroll-margin-top:125px}
+
+/* Processing feedback: slow alternating shop colours, never rapid flashing. */
+.submit-button.is-processing{background:var(--pink);color:var(--brown);animation:sputipConfirmPulse 1.35s ease-in-out infinite alternate;cursor:progress}
+.submit-button.is-success{background:var(--blue);color:var(--brown)}
+@keyframes sputipConfirmPulse{from{background:var(--pink);box-shadow:0 0 0 0 rgba(248,216,229,.0)}to{background:var(--blue);box-shadow:0 0 0 5px rgba(201,229,241,.35)}}
+
+/* Contact cards: consistent icon frames, spacing and soft pastel detail. */
+.contact-card{min-height:195px;padding:23px 16px;border-radius:22px;gap:9px;background:var(--cream)}
+.contact-card:nth-child(1){background:linear-gradient(160deg,var(--cream) 0%,var(--pink-soft) 100%)}
+.contact-card:nth-child(2){background:linear-gradient(160deg,var(--cream) 0%,var(--blue-soft) 100%)}
+.contact-card:nth-child(3){background:linear-gradient(160deg,var(--cream) 0%,var(--cream-pink) 100%)}
+.contact-card:hover{transform:translateY(-4px);box-shadow:0 10px 0 color-mix(in srgb,var(--brown) 14%,transparent)}
+.contact-icon{width:62px;height:62px;border-radius:20px;border:1.4px solid var(--brown);box-shadow:0 3px 0 color-mix(in srgb,var(--brown) 10%,transparent)}
+.contact-icon svg{width:37px;height:37px}
+.contact-card b{font-size:19px;letter-spacing:.35px}
+.contact-card small{font-size:15px}
+.contact-card em{margin-top:5px;padding:4px 12px;border:1px solid color-mix(in srgb,var(--brown) 42%,transparent);border-radius:999px;background:var(--cream);font-size:12px;letter-spacing:.3px}
+.footer-tagline{align-items:center;line-height:1.2}
+
 @media(max-width:760px){
-  .topbar{position:sticky;top:0;z-index:50;flex-wrap:wrap;}
-  html{scroll-padding-top:105px}
-  .hero-tier-card{min-height:235px}
+  .topbar{position:sticky;top:0;z-index:40;}
+  .hero-tier-card{min-height:0;max-width:520px;width:100%;justify-self:center;padding:19px 17px;gap:11px}
   .hero-tier-columns{gap:8px}
   .hero-tier-columns>div{padding:8px}
-  .hero-ranking-row{font-size:11px}
-  #orderStep2{scroll-margin-top:105px}
+  .contact-grid{grid-template-columns:1fr;gap:12px}
+  .contact-card{min-height:130px;padding:15px;display:grid;grid-template-columns:62px minmax(0,1fr) auto;grid-template-rows:auto auto;justify-items:start;justify-content:stretch;text-align:left;column-gap:14px}
+  .contact-icon{grid-row:span 2;align-self:center}
+  .contact-card b{align-self:end}
+  .contact-card small{align-self:start}
+  .contact-card em{grid-column:3;grid-row:1 / span 2;align-self:center;margin:0;white-space:nowrap}
+  .date-popover{position:absolute;left:0;right:0;top:calc(100% + 7px);margin:0;box-shadow:0 8px 24px rgba(107,80,77,.16)}
+}
+@media(max-width:460px){
+  .hero-tier-columns{grid-template-columns:1fr}
+  .contact-card{grid-template-columns:52px minmax(0,1fr) auto;column-gap:10px}
+  .contact-icon{width:49px;height:49px;border-radius:16px}
+  .contact-icon svg{width:30px;height:30px}
+  .contact-card em{font-size:10px;padding:4px 8px}
 }

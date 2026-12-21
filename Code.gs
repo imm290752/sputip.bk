@@ -17,19 +17,24 @@ const MIN_ADVANCE_DAYS = 3;
 const ORDER_NOTIFICATION_EMAIL = 'pakwan.riew@gmail.com';
 
 const ORDER_HEADERS = [
-  'Confirmed','Order ID','Desired Date','Customer Name','Contact Type','Contact Value','Items Summary',
-  'Area','Pickup','Address','Subtotal','Shipping','Total','Payment','Slip URL','Status','Seller Message',
-  'Carrier','Tracking Number','Dispatch Date','Tracking Link','Production Created',
-  'Created At','Phone','Instagram','Items JSON','Note','Member ID','Points Awarded','Points Credited',
-  'Customer Email','Tier Consent','Order Type','Redeem Qty','Request Key','Points Debited','Points Refunded','Contact Key'
+  'Order ID','Created At','Customer Name','Phone','Instagram','Items JSON',
+  'Area','Pickup','Address','Desired Date','Note','Payment','Subtotal',
+  'Shipping','Total','Slip URL','Status','Member ID','Points Awarded','Points Credited',
+  'Contact Type','Contact Value','Customer Email','Tier Consent','Seller Message','Order Type','Redeem Qty','Request Key','Points Debited','Points Refunded','Contact Key',
+  'Confirmed','Confirmation Email Sent At','Delivery Complete','Carrier','Tracking Number','Dispatch Date','Tracking Link','Production Synced At','Last Status Email Key'
 ];
 const MEMBER_HEADERS = [
   'Member ID','Name','Instagram','Phone','Lifetime Spend','Points',
   'Redeemed','Created At','Updated At','Point Remainder','Contact Type','Contact Value','Lifetime Points','Tier Consent','Email','Contact Key'
 ];
 const PRODUCT_HEADERS = ['Name','Price','Description','Active'];
-const PRODUCTION_HEADERS = ['วันที่ต้องจัดส่ง','เลขออร์เดอร์','ชื่อลูกค้า','วิธีรับสินค้า','รสชาติ','จำนวนชิ้น','ทำเสร็จแล้ว','วันที่ทำเสร็จ','Production Key'];
-const TRACKING_HEADERS = ["วันที่ต้องส่ง / นัดรับ","รวม Original Cookie","รวม S'more Cookie","รวม Nutella Cookie","รวม Matcha Cookie","รวมจำนวนชิ้น","จำนวนออร์เดอร์"];
+const PRODUCTION_HEADERS = ['Delivery Date','Order ID','Customer Name','Contact','Area','Pickup / Delivery','Flavor','Quantity','Production Done','Updated At'];
+const SHOP_PENDING_STATUS = 'รอตรวจสอบ';
+const SHOP_CONFIRMED_STATUS = 'ยืนยันแล้ว';
+const SHOP_PREPARING_STATUS = 'กำลังจัดเตรียมสินค้า';
+const SHOP_READY_STATUS = 'จัดเตรียมของสำเร็จ รอจัดส่ง';
+const SHOP_SHIPPED_STATUS = 'จัดส่งสำเร็จแล้ว';
+const SHOP_PICKED_UP_STATUS = 'รับสินค้าแล้ว';
 
 /** Run once after replacing Code.gs. Existing sheets and rows are migrated by header name. */
 function setupStore() {
@@ -44,25 +49,20 @@ function setupStore() {
   catch (e) { folder = DriveApp.createFolder('SPUTIP Order Slips'); }
   props.setProperty('SPUTIP_SLIP_FOLDER_ID',folder.getId());
 
-  const orderSheet = ensureSheet_(ss,SHEET_ORDERS,ORDER_HEADERS);
+  const orders = ensureSheet_(ss,SHEET_ORDERS,ORDER_HEADERS);
   ensureSheet_(ss,SHEET_MEMBERS,MEMBER_HEADERS);
   const productSheet = ensureSheet_(ss,SHEET_PRODUCTS,PRODUCT_HEADERS);
-  const productionSheet = ensureSheet_(ss,SHEET_PRODUCTION,PRODUCTION_HEADERS);
+  const production = ensureSheet_(ss,SHEET_PRODUCTION,PRODUCTION_HEADERS);
   seedProductPrices_(productSheet);
-  setupOrderSheets_(ss,orderSheet,productionSheet);
-  ss.setActiveSheet(orderSheet);
-  const membersTab=ss.getSheetByName(SHEET_MEMBERS),productsTab=ss.getSheetByName(SHEET_PRODUCTS);
-  if(membersTab&&!membersTab.isSheetHidden())membersTab.hideSheet();
-  if(productsTab&&!productsTab.isSheetHidden())productsTab.hideSheet();
-  // Bring previously confirmed orders into the production queue once, without duplicating tasks.
-  const orderMap=headerMap_(orderSheet);
-  if(orderSheet.getLastRow()>1){
-    for(let r=2;r<=orderSheet.getLastRow();r++){
-      if(isChecked_(orderSheet.getRange(r,orderMap['Confirmed']).getValue())&&!isChecked_(orderSheet.getRange(r,orderMap['Production Created']).getValue()))createProductionTasksForOrder_(ss,r);
-    }
-  }
-  ensureSheetEditTrigger_(ss);
-  return {spreadsheetUrl:ss.getUrl(),slipFolderUrl:folder.getUrl(),message:'SPUTIP database and two order-management sheets are ready.'};
+  initializeOrderCheckboxes_(orders);
+  formatOrdersSheet_(orders);
+  formatProductionSheet_(production);
+  installStoreEditTrigger_(ss);
+  removeLegacySellerReplyTrigger_();
+  syncProductionSheet_();
+  try { ss.getSheetByName(SHEET_MEMBERS).hideSheet(); } catch (ignore) {}
+  try { ss.getSheetByName(SHEET_PRODUCTS).hideSheet(); } catch (ignore) {}
+  return {spreadsheetUrl:ss.getUrl(),slipFolderUrl:folder.getUrl(),message:'SPUTIP Orders and Production sheets are ready.'};
 }
 
 /** Replace the placeholder with a private password (10+ chars), run once, then remove the literal. */
@@ -114,18 +114,6 @@ function ensureSheet_(ss,name,headers) {
       if(ti>=0&&vi>=0&&oldRow[ti]&&oldRow[vi]){try{return contactKey_(oldRow[ti],oldRow[vi]);}catch(ignore){}}
       return '';
     }
-    if(header==='Confirmed'){
-      const si=oldHeaders.indexOf('Status');
-      return si>=0 && ['ยืนยันแล้ว','กำลังทำ','ทำเสร็จแล้ว รอจัดส่ง','ทำเสร็จแล้ว รอรับสินค้า','จัดส่งแล้ว','สำเร็จ / รับสินค้าแล้ว'].includes(String(oldRow[si]||''));
-    }
-    if(header==='Items Summary'){
-      const ii=oldHeaders.indexOf('Items JSON');
-      if(ii>=0){try{return JSON.parse(oldRow[ii]||'[]').map(x=>String(x.name||'')+' × '+(Number(x.qty)||0)).join(', ');}catch(ignore){}}
-      return '';
-    }
-    if(header==='Production Created')return false;
-    if(header==='Carrier'||header==='Tracking Number'||header==='Tracking Link')return '';
-    if(header==='Dispatch Date')return '';
     return '';
   }));
   const hasSameHeaders=headers.length===oldHeaders.length&&headers.every((h,i)=>h===oldHeaders[i]);
@@ -150,240 +138,6 @@ function seedProductPrices_(sheet) {
       if(sheet.getRange(row,4).getValue()==='')sheet.getRange(row,4).setValue(true);
     }
   });
-}
-
-function setupOrderSheets_(ss,orders,production){
-  const brown='#6B504D',cream='#FFF5D9',pink='#F8D8E5',blue='#C9E5F1';
-  [orders,production].forEach(sheet=>{
-    sheet.setFrozenRows(1);
-    const lastCol=sheet.getLastColumn();
-    if(lastCol){sheet.getRange(1,1,1,lastCol).setBackground(brown).setFontColor(cream).setFontWeight('bold').setWrap(true);}
-    sheet.setRowHeight(1,34);
-    sheet.getDataRange().setVerticalAlignment('middle');
-    sheet.getDataRange().setWrap(true);
-  });
-  const oh=orders.getRange(1,1,1,orders.getLastColumn()).getValues()[0].map(String);
-  const confirmedCol=oh.indexOf('Confirmed')+1,createdCol=oh.indexOf('Production Created')+1,statusCol=oh.indexOf('Status')+1;
-  const checkboxRule=SpreadsheetApp.newDataValidation().requireCheckbox().build();
-  if(confirmedCol>0&&orders.getMaxRows()>1)orders.getRange(2,confirmedCol,orders.getMaxRows()-1,1).setDataValidation(checkboxRule);
-  if(createdCol>0&&orders.getMaxRows()>1)orders.getRange(2,createdCol,orders.getMaxRows()-1,1).setDataValidation(checkboxRule);
-  if(statusCol>0){
-    const rule=SpreadsheetApp.newDataValidation().requireValueInList(['รอตรวจสอบ','ยืนยันแล้ว','กำลังทำ','ทำเสร็จแล้ว รอจัดส่ง','ทำเสร็จแล้ว รอรับสินค้า','จัดส่งแล้ว','สำเร็จ / รับสินค้าแล้ว','ยกเลิก'],true).setAllowInvalid(false).build();
-    if(orders.getMaxRows()>1)orders.getRange(2,statusCol,orders.getMaxRows()-1,1).setDataValidation(rule);
-  }
-  const carrierCol=oh.indexOf('Carrier')+1;
-  if(carrierCol>0){
-    const carrierRule=SpreadsheetApp.newDataValidation().requireValueInList(['Flash Express','J&T Express','ไปรษณีย์ไทย','KEX Express','Best Express','อื่นๆ'],true).setAllowInvalid(true).build();
-    if(orders.getMaxRows()>1)orders.getRange(2,carrierCol,orders.getMaxRows()-1,1).setDataValidation(carrierRule);
-  }
-  const ph=production.getRange(1,1,1,production.getLastColumn()).getValues()[0].map(String),doneCol=ph.indexOf('ทำเสร็จแล้ว')+1;
-  if(doneCol>0&&production.getMaxRows()>1)production.getRange(2,doneCol,production.getMaxRows()-1,1).setDataValidation(checkboxRule);
-  if(orders.getFilter())orders.getFilter().remove();
-  orders.getRange(1,1,Math.min(orders.getMaxRows(),2000),21).createFilter();
-  if(production.getFilter())production.getFilter().remove();
-  production.getRange(1,1,Math.min(production.getMaxRows(),2000),8).createFilter();
-  orders.setTabColor(pink);production.setTabColor(blue);
-  orders.setFrozenColumns(2);
-  [85,190,125,135,105,150,220,125,135,230,90,90,95,125,175,160,250,135,165,125,230].forEach((w,i)=>orders.setColumnWidth(i+1,w));
-  if(orders.getMaxColumns()>21)orders.hideColumns(22,orders.getMaxColumns()-21);
-  [125,180,130,155,160,95,105,125,120].forEach((w,i)=>production.setColumnWidth(i+1,w));
-  production.hideColumns(9);
-  production.getRange(1,11,1,TRACKING_HEADERS.length).setValues([TRACKING_HEADERS]).setBackground(brown).setFontColor(cream).setFontWeight('bold').setWrap(true);
-  production.setColumnWidth(11,125);for(let c=12;c<=17;c++)production.setColumnWidth(c,115);
-  refreshProductionSummary_(ss);
-}
-
-function ensureSheetEditTrigger_(ss){
-  const triggers=ScriptApp.getProjectTriggers();
-  // Retire the old email-reply polling trigger; order management now happens in Sheets.
-  triggers.filter(t=>t.getHandlerFunction()==='processSellerReplies').forEach(t=>ScriptApp.deleteTrigger(t));
-  if(!triggers.some(t=>t.getHandlerFunction()==='handleSputipSheetEdit')){
-    ScriptApp.newTrigger('handleSputipSheetEdit').forSpreadsheet(ss).onEdit().create();
-  }
-}
-
-function headerMap_(sheet){
-  const headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(v=>String(v||''));
-  const map={};headers.forEach((h,i)=>map[h]=i+1);return map;
-}
-
-function isChecked_(value){return value===true||String(value).toUpperCase()==='TRUE'||String(value).toLowerCase()==='ใช่';}
-
-function createProductionTasksForOrder_(ss,orderRow){
-  const orders=ss.getSheetByName(SHEET_ORDERS),production=ss.getSheetByName(SHEET_PRODUCTION),h=headerMap_(orders);
-  const id=String(orders.getRange(orderRow,h['Order ID']).getValue()||'');
-  if(!id)return;
-  if(isChecked_(orders.getRange(orderRow,h['Production Created']).getValue()))return;
-  let items=[];try{items=JSON.parse(orders.getRange(orderRow,h['Items JSON']).getValue()||'[]');}catch(e){}
-  const name=String(orders.getRange(orderRow,h['Customer Name']).getValue()||'');
-  const area=String(orders.getRange(orderRow,h['Area']).getValue()||'');
-  const pickup=String(orders.getRange(orderRow,h['Pickup']).getValue()||'');
-  const desired=orders.getRange(orderRow,h['Desired Date']).getValue();
-  const method=area==='ต่างจังหวัด'?'จัดส่งต่างจังหวัด':('รับสินค้า: '+pickup);
-  const existing=production.getLastRow()>1?production.getRange(2,9,production.getLastRow()-1,1).getValues().flat().map(String):[];
-  const rows=[];
-  items.forEach(item=>{
-    const product=String(item.name||'');const qty=Math.max(0,Math.floor(Number(item.qty)||0));
-    const key=id+'|'+product;
-    if(product&&qty>0&&!existing.includes(key))rows.push([desired,id,name,method,product,qty,false,'',key]);
-  });
-  if(rows.length){
-    const start=production.getLastRow()+1;
-    production.getRange(start,1,rows.length,PRODUCTION_HEADERS.length).setValues(rows);
-    production.getRange(start,7,rows.length,1).insertCheckboxes();
-    production.getRange(start,1,rows.length,PRODUCTION_HEADERS.length).setVerticalAlignment('middle').setWrap(true);
-    if(production.getLastRow()>2)production.getRange(2,1,production.getLastRow()-1,PRODUCTION_HEADERS.length).sort([{column:1,ascending:true},{column:2,ascending:true},{column:5,ascending:true}]);
-  }
-  orders.getRange(orderRow,h['Production Created']).setValue(true);
-  orders.getRange(orderRow,h['Status']).setValue('ยืนยันแล้ว');
-  refreshProductionSummary_(ss);
-}
-
-function findOrderRowById_(sheet,orderId){
-  if(sheet.getLastRow()<2)return 0;
-  const h=headerMap_(sheet),vals=sheet.getRange(2,h['Order ID'],sheet.getLastRow()-1,1).getValues();
-  for(let i=0;i<vals.length;i++)if(String(vals[i][0]).toLowerCase()===String(orderId).toLowerCase())return i+2;
-  return 0;
-}
-
-function updateProductionStatusForOrder_(ss,orderId){
-  const orders=ss.getSheetByName(SHEET_ORDERS),production=ss.getSheetByName(SHEET_PRODUCTION),oh=headerMap_(orders);
-  const orderRow=findOrderRowById_(orders,orderId);if(!orderRow)return;
-  const oldStatus=String(orders.getRange(orderRow,oh['Status']).getValue()||'');
-  if(oldStatus==='ยกเลิก')return;
-  const last=production.getLastRow();let tasks=[];
-  if(last>1)tasks=production.getRange(2,1,last-1,PRODUCTION_HEADERS.length).getValues().filter(r=>String(r[1])===String(orderId));
-  if(!tasks.length)return;
-  const allDone=tasks.every(r=>isChecked_(r[6]));
-  const area=String(orders.getRange(orderRow,oh['Area']).getValue()||'');
-  const nextStatus=allDone?(area==='ต่างจังหวัด'?'ทำเสร็จแล้ว รอจัดส่ง':'ทำเสร็จแล้ว รอรับสินค้า'):'กำลังทำ';
-  orders.getRange(orderRow,oh['Status']).setValue(nextStatus);
-  if(nextStatus!==oldStatus)notifyCustomerForSheetOrder_(ss,orderRow);
-}
-
-function refreshProductionSummary_(ss){
-  const production=ss.getSheetByName(SHEET_PRODUCTION),orders=ss.getSheetByName(SHEET_ORDERS);
-  if(!production)return;
-  const summaryStart=11,summaryWidth=TRACKING_HEADERS.length;
-  if(production.getMaxRows()>1)production.getRange(2,summaryStart,production.getMaxRows()-1,summaryWidth).clearContent();
-  production.getRange(1,summaryStart,1,summaryWidth).setValues([TRACKING_HEADERS]);
-  const statusById={};
-  if(orders&&orders.getLastRow()>1){const oh=headerMap_(orders),data=orders.getDataRange().getValues();data.slice(1).forEach(r=>statusById[String(r[oh['Order ID']-1])]=String(r[oh['Status']-1]||''));}
-  if(production.getLastRow()<2)return;
-  const data=production.getRange(2,1,production.getLastRow()-1,PRODUCTION_HEADERS.length).getValues(),groups={};
-  data.forEach(r=>{
-    const date=r[0],id=String(r[1]||''),product=String(r[4]||''),qty=Number(r[5])||0;
-    if(!date||!id||!product||statusById[id]==='ยกเลิก')return;
-    const dateKey=date instanceof Date?Utilities.formatDate(date,Session.getScriptTimeZone(),'yyyy-MM-dd'):String(date);
-    if(!groups[dateKey])groups[dateKey]={date:dateKey,products:{},orders:{},total:0};
-    groups[dateKey].products[product]=(groups[dateKey].products[product]||0)+qty;groups[dateKey].orders[id]=true;groups[dateKey].total+=qty;
-  });
-  const rows=Object.keys(groups).sort().map(key=>{const g=groups[key];return [g.date,g.products['Original Cookie']||0,g.products["S'more Cookie"]||0,g.products['Nutella Cookie']||0,g.products['Matcha Cookie']||0,g.total,Object.keys(g.orders).length];});
-  if(rows.length)production.getRange(2,summaryStart,rows.length,summaryWidth).setValues(rows);
-}
-
-function removeProductionTasksForOrder_(ss,orderId){
-  const production=ss.getSheetByName(SHEET_PRODUCTION);
-  if(!production||production.getLastRow()<2)return;
-  const last=production.getLastRow(),ids=production.getRange(2,2,last-1,1).getValues();
-  for(let i=ids.length-1;i>=0;i--)if(String(ids[i][0])===String(orderId))production.deleteRow(i+2);
-  refreshProductionSummary_(ss);
-}
-
-function updateProductionDateForOrder_(ss,orderId,newDate){
-  const production=ss.getSheetByName(SHEET_PRODUCTION);
-  if(!production||production.getLastRow()<2)return;
-  const last=production.getLastRow(),rows=production.getRange(2,1,last-1,PRODUCTION_HEADERS.length).getValues();
-  rows.forEach((row,i)=>{if(String(row[1])===String(orderId))production.getRange(i+2,1).setValue(newDate);});
-  if(production.getLastRow()>2)production.getRange(2,1,production.getLastRow()-1,PRODUCTION_HEADERS.length).sort([{column:1,ascending:true},{column:2,ascending:true},{column:5,ascending:true}]);
-  refreshProductionSummary_(ss);
-}
-
-function refundRedeemForSheetOrder_(ss,orderRow){
-  const orders=ss.getSheetByName(SHEET_ORDERS),h=headerMap_(orders);
-  if(String(orders.getRange(orderRow,h['Order Type']).getValue()||'sale')!=='redeem')return;
-  if(isChecked_(orders.getRange(orderRow,h['Points Refunded']).getValue()))return;
-  const type=String(orders.getRange(orderRow,h['Contact Type']).getValue()||''),value=String(orders.getRange(orderRow,h['Contact Value']).getValue()||'');
-  const memberSheet=ss.getSheetByName(SHEET_MEMBERS),memberRow=type&&value?findMemberRow_(memberSheet,type,value):0;
-  if(memberRow){
-    const points=Number(orders.getRange(orderRow,h['Points Debited']).getValue())||0,qty=Number(orders.getRange(orderRow,h['Redeem Qty']).getValue())||0;
-    memberSheet.getRange(memberRow,6).setValue((Number(memberSheet.getRange(memberRow,6).getValue())||0)+points);
-    memberSheet.getRange(memberRow,7).setValue(Math.max(0,(Number(memberSheet.getRange(memberRow,7).getValue())||0)-qty));
-  }
-  orders.getRange(orderRow,h['Points Refunded']).setValue(true);
-}
-
-function creditPointsForSheetOrder_(ss,orderRow){
-  const orders=ss.getSheetByName(SHEET_ORDERS),h=headerMap_(orders),status=String(orders.getRange(orderRow,h['Status']).getValue()||'');
-  if(status!=='สำเร็จ / รับสินค้าแล้ว')return;
-  if(isChecked_(orders.getRange(orderRow,h['Points Credited']).getValue()))return;
-  const type=String(orders.getRange(orderRow,h['Contact Type']).getValue()||'');
-  const value=String(orders.getRange(orderRow,h['Contact Value']).getValue()||'');
-  const orderType=String(orders.getRange(orderRow,h['Order Type']).getValue()||'sale');
-  if(orderType!=='redeem'&&type&&value){
-    const memberSheet=ss.getSheetByName(SHEET_MEMBERS),memberRow=findMemberRow_(memberSheet,type,value);
-    if(memberRow){
-      const m=memberSheet.getRange(memberRow,1,1,MEMBER_HEADERS.length).getValues()[0];
-      const subtotal=Number(orders.getRange(orderRow,h['Subtotal']).getValue())||0;
-      const eligible=(Number(m[9])||0)+subtotal,gained=Math.floor(eligible/POINTS_PER_BAHT),remainder=eligible%POINTS_PER_BAHT;
-      memberSheet.getRange(memberRow,5).setValue((Number(m[4])||0)+subtotal);
-      memberSheet.getRange(memberRow,6).setValue((Number(m[5])||0)+gained);
-      memberSheet.getRange(memberRow,9).setValue(new Date());
-      memberSheet.getRange(memberRow,10).setValue(remainder);
-      memberSheet.getRange(memberRow,13).setValue((Number(m[12])||0)+gained);
-      orders.getRange(orderRow,h['Points Awarded']).setValue(gained);
-    }
-  }
-  orders.getRange(orderRow,h['Points Credited']).setValue(true);
-}
-
-function handleSputipSheetEdit(e){
-  if(!e||!e.range)return;
-  const sheet=e.range.getSheet(),name=sheet.getName(),row=e.range.getRow(),col=e.range.getColumn();
-  if(row<2)return;
-  const lock=LockService.getScriptLock();lock.waitLock(20000);
-  try{
-    const ss=sheet.getParent(),h=headerMap_(sheet),edited=Object.keys(h).find(k=>h[k]===col);
-    if(name===SHEET_ORDERS){
-      if(edited==='Confirmed'&&isChecked_(e.range.getValue())){
-        const oldStatus=String(sheet.getRange(row,h['Status']).getValue()||'');
-        createProductionTasksForOrder_(ss,row);
-        if(String(sheet.getRange(row,h['Status']).getValue()||'')!==oldStatus)notifyCustomerForSheetOrder_(ss,row);
-      }
-      if(edited==='Desired Date'&&isChecked_(sheet.getRange(row,h['Production Created']).getValue())){
-        updateProductionDateForOrder_(ss,String(sheet.getRange(row,h['Order ID']).getValue()||''),e.range.getValue());
-      }
-      if(['Carrier','Tracking Number','Dispatch Date','Tracking Link'].includes(edited)){
-        const oldStatus=String(sheet.getRange(row,h['Status']).getValue()||'');
-        const carrier=String(sheet.getRange(row,h['Carrier']).getValue()||'').trim();
-        const track=String(sheet.getRange(row,h['Tracking Number']).getValue()||'').trim();
-        const dispatch=sheet.getRange(row,h['Dispatch Date']).getValue();
-        if(carrier&&track&&dispatch){
-          sheet.getRange(row,h['Status']).setValue('จัดส่งแล้ว');
-          if(oldStatus!=='จัดส่งแล้ว')notifyCustomerForSheetOrder_(ss,row);
-        }
-      }
-      if(edited==='Seller Message')notifyCustomerForSheetOrder_(ss,row);
-      if(edited==='Status'){
-        const nextStatus=String(e.range.getValue()||''),oldStatus=String(e.oldValue||'');
-        if(nextStatus==='สำเร็จ / รับสินค้าแล้ว')creditPointsForSheetOrder_(ss,row);
-        if(nextStatus==='ยกเลิก'){
-          refundRedeemForSheetOrder_(ss,row);
-          removeProductionTasksForOrder_(ss,String(sheet.getRange(row,h['Order ID']).getValue()||''));
-          sheet.getRange(row,h['Confirmed']).setValue(false);
-          sheet.getRange(row,h['Production Created']).setValue(false);
-        }
-        if(nextStatus!==oldStatus)notifyCustomerForSheetOrder_(ss,row);
-        refreshProductionSummary_(ss);
-      }
-    }else if(name===SHEET_PRODUCTION&&edited==='ทำเสร็จแล้ว'){
-      const checked=isChecked_(e.range.getValue()),doneAtCol=h['วันที่ทำเสร็จ'];
-      sheet.getRange(row,doneAtCol).setValue(checked?new Date():'');
-      const orderId=String(sheet.getRange(row,h['เลขออร์เดอร์']).getValue()||'');
-      if(orderId)updateProductionStatusForOrder_(ss,orderId);
-      refreshProductionSummary_(ss);
-    }
-  }finally{lock.releaseLock();}
 }
 
 function getDb_(){
@@ -483,7 +237,7 @@ function createMemberIfNeeded_(name,contactType,contactValue,email,tierConsent){
     sheet.getRange(row,9).setValue(new Date());
     sheet.getRange(row,11).setValue(type);
     sheet.getRange(row,12).setValue(normalized);
-    sheet.getRange(row,14).setValue(tierConsent===true);
+    if(tierConsent===true)sheet.getRange(row,14).setValue(true);
     if(emailValue)sheet.getRange(row,15).setValue(emailValue);
     sheet.getRange(row,16).setValue(contactKey_(type,normalized));
     if(type==='instagram'&&!sheet.getRange(row,3).getValue())sheet.getRange(row,3).setValue(legacyInstagram);
@@ -508,50 +262,42 @@ function saveSlip_(data){
 
 function makeContactOrderId_(sheet,type,value){
   const key=contactKey_(type,value),values=sheet.getDataRange().getValues(),headers=values[0].map(String);
-  const idIndex=headers.indexOf('Order ID'),keyIndex=headers.indexOf('Contact Key'),typeIndex=headers.indexOf('Contact Type'),valueIndex=headers.indexOf('Contact Value');
+  const keyIndex=headers.indexOf('Contact Key'),typeIndex=headers.indexOf('Contact Type'),valueIndex=headers.indexOf('Contact Value');
   let maxSeq=0;
   for(let i=1;i<values.length;i++){
     const row=values[i];let matches=false;
     if(keyIndex>=0&&row[keyIndex])matches=String(row[keyIndex])===key;
     else if(typeIndex>=0&&valueIndex>=0&&row[typeIndex]&&row[valueIndex]){try{matches=contactKey_(row[typeIndex],row[valueIndex])===key;}catch(ignore){}}
-    if(matches){const m=String(row[idIndex]||'').match(/_(\d+)$/);if(m)maxSeq=Math.max(maxSeq,Number(m[1])||0);}
+    if(matches){const m=String(row[0]||'').match(/_(\d+)$/);if(m)maxSeq=Math.max(maxSeq,Number(m[1])||0);}
   }
   const normalized=normalizeContactValue_(type,value);
-  let base='';
-  if(type==='instagram')base='@'+normalized.replace(/[^a-z0-9._-]/g,'').slice(0,35);
-  else if(type==='phone')base=normalized.replace(/\D/g,'');
-  else base=normalized.replace(/^@/,'').replace(/[^a-z0-9._-]/g,'').slice(0,40)||'line';
-  if(!base)base=type;
-  const ids=new Set(values.slice(1).map(r=>String(r[idIndex]||'')));
+  let base;
+  if(type==='phone'){
+    const digest=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,key);
+    const hash=digest.slice(0,3).map(b=>(b<0?b+256:b).toString(16).padStart(2,'0')).join('').slice(0,5);
+    base='phone'+normalized.slice(-4)+'_'+hash;
+  }else{
+    const safe=normalized.replace(/[^a-z0-9]/g,'').slice(0,18)||type;
+    base=(type==='line'?'line_':'')+safe;
+  }
+  const ids=new Set(values.slice(1).map(r=>String(r[0]||'')));
   let seq=maxSeq+1,id=base+'_'+String(seq).padStart(2,'0');
   while(ids.has(id)){seq++;id=base+'_'+String(seq).padStart(2,'0');}
   return id;
 }
 
 function appendOrderRecord_(record){
-  const sheet=getDb_().getSheetByName(SHEET_ORDERS),headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(String);
+  const sheet=getDb_().getSheetByName(SHEET_ORDERS);
   const requestKey=String(record.requestKey||'').trim();
   if(requestKey){
-    const rows=sheet.getDataRange().getValues(),reqIdx=headers.indexOf('Request Key'),idIdx=headers.indexOf('Order ID'),totalIdx=headers.indexOf('Total'),subtotalIdx=headers.indexOf('Subtotal'),shippingIdx=headers.indexOf('Shipping'),statusIdx=headers.indexOf('Status');
-    if(reqIdx>=0){for(let i=1;i<rows.length;i++)if(String(rows[i][reqIdx]||'')===requestKey){return {id:rows[i][idIdx],total:Number(rows[i][totalIdx])||0,subtotal:Number(rows[i][subtotalIdx])||0,shipping:Number(rows[i][shippingIdx])||0,status:rows[i][statusIdx],duplicate:true};}}
+    const rows=sheet.getDataRange().getValues(),heads=rows[0].map(String),idx=heads.indexOf('Request Key');
+    if(idx>=0){for(let i=1;i<rows.length;i++)if(String(rows[i][idx]||'')===requestKey){return {id:rows[i][0],total:Number(rows[i][14])||0,subtotal:Number(rows[i][12])||0,shipping:Number(rows[i][13])||0,status:rows[i][16],duplicate:true};}}
   }
   const id=makeContactOrderId_(sheet,record.contactType,record.contactValue);
-  const values={
-    'Confirmed':false,'Order ID':id,'Desired Date':record.desiredDate,'Customer Name':record.name,
-    'Contact Type':record.contactType,'Contact Value':record.contactValue,
-    'Items Summary':(record.items||[]).map(item=>String(item.name)+' × '+Number(item.qty||0)).join(', '),
-    'Area':record.area,'Pickup':record.pickup||'','Address':record.address||'',
-    'Subtotal':record.subtotal,'Shipping':record.shipping,'Total':record.total,'Payment':record.payment,
-    'Slip URL':record.slipUrl||'','Status':'รอตรวจสอบ','Seller Message':record.sellerMessage||'',
-    'Carrier':'','Tracking Number':'','Dispatch Date':'','Tracking Link':'','Production Created':false,
-    'Created At':new Date(),'Phone':record.contactType==='phone'?record.contactValue:'',
-    'Instagram':record.contactType==='instagram'?record.contactValue:'','Items JSON':JSON.stringify(record.items),
-    'Note':record.note||'','Member ID':record.memberId,'Points Awarded':0,'Points Credited':false,
-    'Customer Email':record.email||'','Tier Consent':!!record.tierConsent,'Order Type':record.orderType||'sale',
-    'Redeem Qty':Number(record.redeemQty)||0,'Request Key':requestKey,'Points Debited':Number(record.pointsDebited)||0,
-    'Points Refunded':false,'Contact Key':contactKey_(record.contactType,record.contactValue)
-  };
-  sheet.appendRow(headers.map(header=>Object.prototype.hasOwnProperty.call(values,header)?values[header]:''));
+  const row=[id,new Date(),record.name,record.contactType==='phone'?record.contactValue:'',record.contactType==='instagram'?record.contactValue:'',JSON.stringify(record.items),record.area,record.pickup||'',record.address||'',record.desiredDate,record.note||'',record.payment,record.subtotal,record.shipping,record.total,record.slipUrl||'',SHOP_PENDING_STATUS,record.memberId,0,false,record.contactType,record.contactValue,record.email||'',!!record.tierConsent,record.sellerMessage||'',record.orderType||'sale',Number(record.redeemQty)||0,requestKey,Number(record.pointsDebited)||0,false,contactKey_(record.contactType,record.contactValue),false,'',false,'','','','','',''];
+  sheet.appendRow(row);
+  const newRow=sheet.getLastRow(),map=orderHeaderMap_(sheet),checkboxRule=SpreadsheetApp.newDataValidation().requireCheckbox().build();
+  ['Confirmed','Delivery Complete'].forEach(name=>{if(map[name])sheet.getRange(newRow,map[name]).setDataValidation(checkboxRule).setValue(false);});
   return {id:id,total:record.total,subtotal:record.subtotal,shipping:record.shipping,status:'รอตรวจสอบ'};
 }
 
@@ -589,7 +335,7 @@ function apiCreateOrder(data){
     const requestKey=String(data.requestKey||'');
     if(requestKey){
       const rows=getDb_().getSheetByName(SHEET_ORDERS).getDataRange().getValues(),heads=rows[0].map(String),idx=heads.indexOf('Request Key');
-      if(idx>=0){const found=rows.slice(1).find(row=>String(row[idx]||'')===requestKey);if(found)return {id:found[heads.indexOf('Order ID')],total:Number(found[heads.indexOf('Total')])||0,subtotal:Number(found[heads.indexOf('Subtotal')])||0,shipping:Number(found[heads.indexOf('Shipping')])||0,memberId:found[heads.indexOf('Member ID')],status:found[heads.indexOf('Status')],duplicate:true};}
+      if(idx>=0){const found=rows.slice(1).find(row=>String(row[idx]||'')===requestKey);if(found)return {id:found[0],total:Number(found[14])||0,subtotal:Number(found[12])||0,shipping:Number(found[13])||0,memberId:found[17],status:found[16],duplicate:true};}
     }
     member=createMemberIfNeeded_(recipient,contactType,contactValue,email,tierConsent);
     record=appendOrderRecord_({name:recipient,contactType:contactType,contactValue:contactValue,items:items,area:area,pickup:String(data.pickup||''),address:String(data.address||''),desiredDate:String(data.desiredDate),note:String(data.note||''),payment:payment,subtotal:subtotal,shipping:shipping,total:total,slipUrl:slipUrl,memberId:member.id,email:(email||member.email),tierConsent:tierConsent,orderType:'sale',requestKey:String(data.requestKey||'')});
@@ -607,18 +353,18 @@ function validateDesiredDate_(desired){
 function sendNewOrderEmail_(order) {
   const itemLines=order.items.map(item=>'• '+item.name+' x '+item.qty+' = '+(item.price*item.qty)+' บาท').join('\n');
   const subject='[SPUTIP] มีคำสั่งซื้อใหม่ '+order.id;
-  const sheetUrl=getDb_().getUrl();
   const body=[
-    'มีคำสั่งซื้อใหม่เข้ามาในร้าน SPUTIP','เลขออร์เดอร์: '+order.id,'ชื่อลูกค้า: '+order.name,
-    'ช่องทางติดต่อ ('+order.contactType+'): '+order.contactValue,'อีเมลลูกค้า: '+(order.email||'ไม่ได้ให้ไว้'),'','รายการสินค้า:',itemLines,'',
-    'พื้นที่รับสินค้า: '+order.area,'จุดรับสินค้า: '+(order.pickup||'-'),'ที่อยู่จัดส่ง: '+(order.address||'-'),
-    'วันที่ต้องจัดส่ง / รับสินค้า: '+order.desiredDate,'หมายเหตุ: '+(order.note||'-'),'วิธีชำระเงิน: '+order.payment,
-    'ค่าสินค้า: '+order.subtotal+' บาท','ค่าจัดส่ง: '+order.shipping+' บาท','ยอดรวม: '+order.total+' บาท','สลิป: '+(order.slipUrl||'ไม่มี / ชำระเงินสด'),' ',
-    'จัดการออร์เดอร์ใน Google Sheets: '+sheetUrl,
-    '1) ไปที่แท็บ Orders แล้วติ๊ก Confirmed เพื่อยืนยันออร์เดอร์',
-    '2) รายการคุกกี้จะแสดงในแท็บ Production แยกตามวันที่ต้องจัดส่ง',
-    '3) ติ๊กช่อง ทำเสร็จแล้ว เมื่อผลิตครบทุกชิ้นของออร์เดอร์นั้น',
-    '4) เมื่อจัดส่ง ให้กรอก Carrier, Tracking Number และ Dispatch Date ในแถวออร์เดอร์'
+    'มีคำสั่งซื้อใหม่เข้ามาในร้าน SPUTIP','เลขออเดอร์: '+order.id,'ชื่อลูกค้า: '+order.name,
+    'ช่องทางติดต่อ ('+order.contactType+'): '+order.contactValue,'อีเมลลูกค้า: '+(order.email||'ไม่ได้ให้ไว้'),'',
+    'รายการสินค้า:',itemLines,'','พื้นที่รับสินค้า: '+order.area,'จุดรับสินค้า: '+(order.pickup||'-'),
+    'ที่อยู่จัดส่ง: '+(order.address||'-'),'วันที่ต้องการรับสินค้า: '+order.desiredDate,'หมายเหตุ: '+(order.note||'-'),
+    'วิธีชำระเงิน: '+order.payment,'ค่าสินค้า: '+order.subtotal+' บาท','ค่าจัดส่ง: '+order.shipping+' บาท',
+    'ยอดรวม: '+order.total+' บาท','สลิป: '+(order.slipUrl||'ไม่มี / ชำระเงินสด'),'',
+    'การจัดการออร์เดอร์:',
+    '1) เปิดแท็บ Orders ใน Google Sheets แล้วติ๊ก Confirmed เพื่อยืนยันคำสั่งซื้อ',
+    '2) ตรวจรายการผลิตแยกตามออร์เดอร์ในแท็บ Production และติ๊ก Production Done เมื่อทำแต่ละรสชาติเสร็จ',
+    '3) กรอกข้อความถึงผู้รับใน Seller Message เพื่อแสดงบนหน้าเว็บไซต์',
+    '4) เมื่อต้องจัดส่งต่างจังหวัด ให้กรอก Carrier และ Tracking Number ก่อนติ๊ก Delivery Complete'
   ].join('\n');
   MailApp.sendEmail({to:ORDER_NOTIFICATION_EMAIL,subject:subject,body:body});
 }
@@ -632,16 +378,19 @@ function apiLookupMember(contactType,contactValue){
 }
 
 function apiMemberHistory(contactType,contactValue){
-  const type=normalizeContactType_(contactType),key=contactKey_(type,contactValue),sheet=getDb_().getSheetByName(SHEET_ORDERS),values=sheet.getDataRange().getValues(),heads=values[0].map(String),ix=name=>heads.indexOf(name);
+  const type=normalizeContactType_(contactType),key=contactKey_(type,contactValue),sheet=getDb_().getSheetByName(SHEET_ORDERS),values=sheet.getDataRange().getValues(),heads=values[0].map(String),keyIdx=heads.indexOf('Contact Key'),typeIdx=heads.indexOf('Contact Type'),valueIdx=heads.indexOf('Contact Value'),messageIdx=heads.indexOf('Seller Message'),typeOrderIdx=heads.indexOf('Order Type');
   const result=[];
   for(let i=1;i<values.length;i++){
     const row=values[i];let match=false;
-    if(ix('Contact Key')>=0&&row[ix('Contact Key')])match=String(row[ix('Contact Key')])===key;
-    else if(ix('Contact Type')>=0&&ix('Contact Value')>=0&&row[ix('Contact Type')]&&row[ix('Contact Value')]){try{match=contactKey_(row[ix('Contact Type')],row[ix('Contact Value')])===key;}catch(ignore){}}
-    if(!match){if(type==='instagram'&&row[ix('Instagram')]){try{match=contactKey_('instagram',row[ix('Instagram')])===key;}catch(ignore){}}if(type==='phone'&&row[ix('Phone')]){try{match=contactKey_('phone',row[ix('Phone')])===key;}catch(ignore){}}}
+    if(keyIdx>=0&&row[keyIdx])match=String(row[keyIdx])===key;
+    else if(typeIdx>=0&&valueIdx>=0&&row[typeIdx]&&row[valueIdx]){try{match=contactKey_(row[typeIdx],row[valueIdx])===key;}catch(ignore){}}
+    if(!match){
+      if(type==='instagram'&&row[4]){try{match=contactKey_('instagram',row[4])===key;}catch(ignore){}}
+      if(type==='phone'&&row[3]){try{match=contactKey_('phone',row[3])===key;}catch(ignore){}}
+    }
     if(!match)continue;
-    let items=[];try{items=JSON.parse(row[ix('Items JSON')]||'[]');}catch(ignore){}
-    result.push({id:String(row[ix('Order ID')]),createdAt:row[ix('Created At')],items:items,total:Number(row[ix('Total')])||0,subtotal:Number(row[ix('Subtotal')])||0,shipping:Number(row[ix('Shipping')])||0,area:row[ix('Area')],pickup:row[ix('Pickup')],date:row[ix('Desired Date')],status:row[ix('Status')],points:Number(row[ix('Points Awarded')])||0,sellerMessage:String(row[ix('Seller Message')]||''),orderType:row[ix('Order Type')]||'sale',carrier:String(row[ix('Carrier')]||''),trackingNumber:String(row[ix('Tracking Number')]||''),dispatchDate:row[ix('Dispatch Date')]||'',trackingLink:String(row[ix('Tracking Link')]||'')});
+    let items=[];try{items=JSON.parse(row[5]||'[]');}catch(ignore){}
+    result.push({id:String(row[0]),createdAt:row[1],items:items,total:Number(row[14])||0,subtotal:Number(row[12])||0,shipping:Number(row[13])||0,area:row[6],pickup:row[7],date:row[9],status:row[16],points:Number(row[18])||0,sellerMessage:messageIdx>=0?String(row[messageIdx]||''):'',orderType:typeOrderIdx>=0?String(row[typeOrderIdx]||'sale'):'sale'});
   }
   return result.reverse();
 }
@@ -658,12 +407,13 @@ function apiUpdateMemberSettings(data){
 }
 
 function apiGetTierList(){
-  const db=getDb_(),orders=db.getSheetByName(SHEET_ORDERS).getDataRange().getValues(),oh=orders[0].map(String),members=db.getSheetByName(SHEET_MEMBERS).getDataRange().getValues(),ix=name=>oh.indexOf(name);
-  const completed='สำเร็จ / รับสินค้าแล้ว',popular={};
+  const db=getDb_(),orders=db.getSheetByName(SHEET_ORDERS).getDataRange().getValues(),oh=orders[0].map(String),members=db.getSheetByName(SHEET_MEMBERS).getDataRange().getValues();
+  const orderTypeIdx=oh.indexOf('Order Type');const completed='สำเร็จ / รับสินค้าแล้ว';
+  const popular={};
   for(let i=1;i<orders.length;i++){
-    const row=orders[i];if(String(row[ix('Status')])!==completed)continue;
-    if(ix('Order Type')>=0&&String(row[ix('Order Type')]||'sale')!=='sale')continue;
-    let items=[];try{items=JSON.parse(row[ix('Items JSON')]||'[]');}catch(ignore){}
+    const row=orders[i];if(!isCompletedStatus_(String(row[16]||'')))continue;
+    if(orderTypeIdx>=0&&String(row[orderTypeIdx]||'sale')!=='sale')continue;
+    let items=[];try{items=JSON.parse(row[5]||'[]');}catch(ignore){}
     items.forEach(item=>{const n=String(item.name||'');if(n)popular[n]=(popular[n]||0)+(Number(item.qty)||0);});
   }
   const productRanks=Object.keys(popular).map(name=>({name,quantity:popular[name]})).sort((a,b)=>b.quantity-a.quantity).slice(0,5);
@@ -690,7 +440,7 @@ function apiRedeemReward(data){
     const memberSheet=getDb_().getSheetByName(SHEET_MEMBERS),memberRow=findMemberRow_(memberSheet,type,value);
     if(!memberRow)throw new Error('ไม่พบสมาชิก');
     const m=memberSheet.getRange(memberRow,1,1,MEMBER_HEADERS.length).getValues()[0],points=Number(m[5])||0,needed=qty*REWARD_POINTS;
-    if(requestKey&&reqIdx>=0){const old=rows.slice(1).find(r=>String(r[reqIdx]||'')===requestKey);if(old)return {id:old[heads.indexOf('Order ID')],total:Number(old[heads.indexOf('Total')])||0,points:points,duplicate:true};}
+    if(requestKey&&reqIdx>=0){const old=rows.slice(1).find(r=>String(r[reqIdx]||'')===requestKey);if(old)return {id:old[0],total:Number(old[14])||0,points:points,duplicate:true};}
     if(points<needed)throw new Error('แต้มไม่เพียงพอ ต้องมี '+needed+' แต้ม');
     memberSheet.getRange(memberRow,6).setValue(points-needed);
     memberSheet.getRange(memberRow,7).setValue((Number(m[6])||0)+qty);
@@ -705,16 +455,18 @@ function apiRedeemReward(data){
 }
 
 function apiTrackOrder(orderId,contactType,contactValue){
-  const type=normalizeContactType_(contactType),key=contactKey_(type,contactValue),sheet=getDb_().getSheetByName(SHEET_ORDERS),values=sheet.getDataRange().getValues(),headers=values[0].map(v=>String(v||'')),ix=name=>headers.indexOf(name);
+  const type=normalizeContactType_(contactType),key=contactKey_(type,contactValue),sheet=getDb_().getSheetByName(SHEET_ORDERS),values=sheet.getDataRange().getValues(),headers=values[0].map(v=>String(v||''));
+  const keyIndex=headers.indexOf('Contact Key'),typeIndex=headers.indexOf('Contact Type'),valueIndex=headers.indexOf('Contact Value'),messageIndex=headers.indexOf('Seller Message'),orderTypeIndex=headers.indexOf('Order Type');
   for(let i=1;i<values.length;i++){
-    const row=values[i];if(String(row[ix('Order ID')]).toLowerCase()!==String(orderId).trim().toLowerCase())continue;
-    let matches=false;if(ix('Contact Key')>=0&&row[ix('Contact Key')])matches=String(row[ix('Contact Key')])===key;
-    else if(ix('Contact Type')>=0&&ix('Contact Value')>=0&&row[ix('Contact Type')]&&row[ix('Contact Value')]){try{matches=contactKey_(row[ix('Contact Type')],row[ix('Contact Value')])===key;}catch(ignore){}}
-    if(!matches&&type==='instagram'&&row[ix('Instagram')]){try{matches=contactKey_('instagram',row[ix('Instagram')])===key;}catch(ignore){}}
-    if(!matches&&type==='phone'&&row[ix('Phone')]){try{matches=contactKey_('phone',row[ix('Phone')])===key;}catch(ignore){}}
+    const row=values[i];if(String(row[0]).toLowerCase()!==String(orderId).trim().toLowerCase())continue;
+    let matches=false;if(keyIndex>=0&&row[keyIndex])matches=String(row[keyIndex])===key;
+    else if(typeIndex>=0&&valueIndex>=0&&row[typeIndex]&&row[valueIndex]){try{matches=contactKey_(row[typeIndex],row[valueIndex])===key;}catch(ignore){}}
+    if(!matches&&type==='instagram'&&row[4]){try{matches=contactKey_('instagram',row[4])===key;}catch(ignore){}}
+    if(!matches&&type==='phone'&&row[3]){try{matches=contactKey_('phone',row[3])===key;}catch(ignore){}}
     if(!matches)throw new Error('ข้อมูลติดต่อไม่ตรงกับคำสั่งซื้อนี้');
-    let items=[];try{items=JSON.parse(row[ix('Items JSON')]||'[]');}catch(ignore){}
-    return {id:row[ix('Order ID')],status:row[ix('Status')],date:row[ix('Desired Date')],createdAt:row[ix('Created At')],total:Number(row[ix('Total')])||0,subtotal:Number(row[ix('Subtotal')])||0,shipping:Number(row[ix('Shipping')])||0,payment:row[ix('Payment')],items:items,area:row[ix('Area')],pickup:row[ix('Pickup')],sellerMessage:String(row[ix('Seller Message')]||''),orderType:row[ix('Order Type')]||'sale',carrier:String(row[ix('Carrier')]||''),trackingNumber:String(row[ix('Tracking Number')]||''),dispatchDate:row[ix('Dispatch Date')]||'',trackingLink:String(row[ix('Tracking Link')]||'')};
+    let items=[];try{items=JSON.parse(row[5]||'[]');}catch(ignore){}
+    const index=name=>headers.indexOf(name);
+    return {id:row[0],status:row[16],date:row[9],createdAt:row[1],total:Number(row[14])||0,subtotal:Number(row[12])||0,shipping:Number(row[13])||0,payment:row[11],items:items,area:row[6],pickup:row[7],sellerMessage:messageIndex>=0?String(row[messageIndex]||''):'',orderType:orderTypeIndex>=0?String(row[orderTypeIndex]||'sale'):'sale',carrier:index('Carrier')>=0?String(row[index('Carrier')]||''):'',trackingNumber:index('Tracking Number')>=0?String(row[index('Tracking Number')]||''):'',dispatchDate:index('Dispatch Date')>=0?row[index('Dispatch Date')]||'':'',trackingLink:index('Tracking Link')>=0?String(row[index('Tracking Link')]||''):''};
   }
   throw new Error('ไม่พบคำสั่งซื้อ กรุณาตรวจสอบเลขออเดอร์และข้อมูลติดต่อ');
 }
@@ -727,8 +479,9 @@ function apiAdminLogin(password){
 }
 function requireAdmin_(token){if(!token||CacheService.getScriptCache().get('sputip_admin_'+token)!=='1')throw new Error('เซสชันผู้ดูแลหมดอายุ กรุณาเข้าสู่ระบบใหม่');}
 function apiAdminData(token){
-  requireAdmin_(token);const db=getDb_(),orderRows=db.getSheetByName(SHEET_ORDERS).getDataRange().getValues(),oh=orderRows[0].map(String),memberRows=db.getSheetByName(SHEET_MEMBERS).getDataRange().getValues(),oi=name=>oh.indexOf(name);
-  const orders=orderRows.slice(1).reverse().map(row=>({id:row[oi('Order ID')],createdAt:row[oi('Created At')],name:row[oi('Customer Name')],phone:row[oi('Phone')],instagram:row[oi('Instagram')],items:JSON.parse(row[oi('Items JSON')]||'[]'),area:row[oi('Area')],pickup:row[oi('Pickup')],address:row[oi('Address')],date:row[oi('Desired Date')],note:row[oi('Note')],payment:row[oi('Payment')],subtotal:Number(row[oi('Subtotal')])||0,shipping:Number(row[oi('Shipping')])||0,total:Number(row[oi('Total')])||0,slipUrl:row[oi('Slip URL')],status:row[oi('Status')],memberId:row[oi('Member ID')],pointsAwarded:Number(row[oi('Points Awarded')])||0,pointsCredited:row[oi('Points Credited')]===true,contactType:row[oi('Contact Type')]||'',contactValue:row[oi('Contact Value')]||'',email:row[oi('Customer Email')]||'',tierConsent:row[oi('Tier Consent')]===true,sellerMessage:row[oi('Seller Message')]||'',orderType:row[oi('Order Type')]||'sale',redeemQty:Number(row[oi('Redeem Qty')])||0,confirmed:row[oi('Confirmed')]===true,carrier:row[oi('Carrier')]||'',trackingNumber:row[oi('Tracking Number')]||'',dispatchDate:row[oi('Dispatch Date')]||'',trackingLink:row[oi('Tracking Link')]||''}));
+  requireAdmin_(token);const db=getDb_(),orderRows=db.getSheetByName(SHEET_ORDERS).getDataRange().getValues(),oh=orderRows[0].map(String),memberRows=db.getSheetByName(SHEET_MEMBERS).getDataRange().getValues();
+  const oi=name=>oh.indexOf(name);
+  const orders=orderRows.slice(1).reverse().map(row=>({id:row[0],createdAt:row[1],name:row[2],phone:row[3],instagram:row[4],items:JSON.parse(row[5]||'[]'),area:row[6],pickup:row[7],address:row[8],date:row[9],note:row[10],payment:row[11],subtotal:Number(row[12])||0,shipping:Number(row[13])||0,total:Number(row[14])||0,slipUrl:row[15],status:row[16],memberId:row[17],pointsAwarded:Number(row[18])||0,pointsCredited:row[19]===true,contactType:row[20]||'',contactValue:row[21]||'',email:oi('Customer Email')>=0?row[oi('Customer Email')]||'':'',tierConsent:oi('Tier Consent')>=0?row[oi('Tier Consent')]===true:false,sellerMessage:oi('Seller Message')>=0?row[oi('Seller Message')]||'':'',orderType:oi('Order Type')>=0?row[oi('Order Type')]||'sale':'sale',redeemQty:oi('Redeem Qty')>=0?Number(row[oi('Redeem Qty')])||0:0}));
   const members=memberRows.slice(1).map(row=>({id:row[0],name:row[1],instagram:row[2],phone:row[3],spend:Number(row[4])||0,points:Number(row[5])||0,redeemed:Number(row[6])||0,contactType:row[10]||'',contactValue:row[11]||'',lifetimePoints:Number(row[12])||0,tierConsent:row[13]===true,email:row[14]||''}));
   return {orders:orders,members:members,products:allProducts_()};
 }
@@ -737,69 +490,261 @@ function apiAdminUpdateStatus(token,orderId,status,sellerMessage){
   requireAdmin_(token);return updateOrderStatus_(orderId,status,sellerMessage||'');
 }
 
-function updateOrderStatus_(orderId,status,sellerMessage){
-  const allowed=['รอตรวจสอบ','ยืนยันแล้ว','กำลังทำ','ทำเสร็จแล้ว รอจัดส่ง','ทำเสร็จแล้ว รอรับสินค้า','จัดส่งแล้ว','พร้อมรับ/จัดส่ง','สำเร็จ / รับสินค้าแล้ว','ยกเลิก'];
-  if(!allowed.includes(status))throw new Error('สถานะไม่ถูกต้อง');
-  const lock=LockService.getScriptLock();lock.waitLock(20000);let notification=null,result;
-  try{
-    const db=getDb_(),sheet=db.getSheetByName(SHEET_ORDERS),values=sheet.getDataRange().getValues(),headers=values[0].map(String),ix=name=>headers.indexOf(name);
-    const msgIndex=ix('Seller Message'),typeIndex=ix('Contact Type'),valueIndex=ix('Contact Value'),typeOrderIndex=ix('Order Type'),debitedIndex=ix('Points Debited'),refundedIndex=ix('Points Refunded'),emailIndex=ix('Customer Email');
-    for(let i=1;i<values.length;i++){
-      const row=values[i];if(String(row[ix('Order ID')]).toLowerCase()!==String(orderId).trim().toLowerCase())continue;
-      const rowNo=i+1,oldStatus=String(row[ix('Status')]||''),credited=String(row[ix('Points Credited')]).toLowerCase()==='true',orderType=typeOrderIndex>=0?String(row[typeOrderIndex]||'sale'):'sale';
-      sheet.getRange(rowNo,ix('Status')+1).setValue(status);
-      if(msgIndex>=0&&String(sellerMessage||'').trim())sheet.getRange(rowNo,msgIndex+1).setValue(String(sellerMessage).trim().slice(0,1500));
-      if(status==='สำเร็จ / รับสินค้าแล้ว'&&oldStatus!=='ยกเลิก'&&!credited&&orderType!=='redeem'){
-        let type=typeIndex>=0?String(row[typeIndex]||''):'';let value=valueIndex>=0?String(row[valueIndex]||''):'';
-        if(!type||!value){if(row[ix('Instagram')]){type='instagram';value=row[ix('Instagram')];}else if(row[ix('Phone')]){type='phone';value=row[ix('Phone')];}}
-        const memberSheet=db.getSheetByName(SHEET_MEMBERS);
-        if(type&&value){const memberRow=findMemberRow_(memberSheet,type,value);if(memberRow){
-          const member=memberSheet.getRange(memberRow,1,1,MEMBER_HEADERS.length).getValues()[0];
-          const oldSpend=Number(member[4])||0,oldPoints=Number(member[5])||0,remainder=Number(member[9])||0,lifetime=Number(member[12])||0;
-          const subtotal=Number(row[ix('Subtotal')])||0,eligible=remainder+subtotal,gained=Math.floor(eligible/POINTS_PER_BAHT),newRemainder=eligible%POINTS_PER_BAHT;
-          memberSheet.getRange(memberRow,5).setValue(oldSpend+subtotal);memberSheet.getRange(memberRow,6).setValue(oldPoints+gained);memberSheet.getRange(memberRow,9).setValue(new Date());memberSheet.getRange(memberRow,10).setValue(newRemainder);memberSheet.getRange(memberRow,13).setValue(lifetime+gained);
-          sheet.getRange(rowNo,ix('Points Awarded')+1).setValue(gained);
-        }}
-        sheet.getRange(rowNo,ix('Points Credited')+1).setValue(true);
-      }
-      if(status==='ยกเลิก'&&orderType==='redeem'&&debitedIndex>=0&&refundedIndex>=0&&row[refundedIndex]!==true){
-        const type=typeIndex>=0?String(row[typeIndex]||''):'',value=valueIndex>=0?String(row[valueIndex]||''):'',memberSheet=db.getSheetByName(SHEET_MEMBERS),memberRow=type&&value?findMemberRow_(memberSheet,type,value):0;
-        if(memberRow){const current=Number(memberSheet.getRange(memberRow,6).getValue())||0;memberSheet.getRange(memberRow,6).setValue(current+(Number(row[debitedIndex])||0));memberSheet.getRange(memberRow,7).setValue(Math.max(0,(Number(memberSheet.getRange(memberRow,7).getValue())||0)-(Number(row[ix('Redeem Qty')])||0)));}
-        sheet.getRange(rowNo,refundedIndex+1).setValue(true);
-      }
-      const email=emailIndex>=0?String(row[emailIndex]||''):'';
-      if(email)notification={email:email,id:row[ix('Order ID')],status:status,message:msgIndex>=0?(String(sellerMessage||'').trim()||String(row[msgIndex]||'')):String(sellerMessage||'').trim(),total:Number(row[ix('Total')])||0};
-      result={ok:true,pointsCredited:status==='สำเร็จ / รับสินค้าแล้ว'};break;
+function isCompletedStatus_(status){
+  return [SHOP_SHIPPED_STATUS,SHOP_PICKED_UP_STATUS,'สำเร็จ / รับสินค้าแล้ว'].includes(String(status||''));
+}
+
+function orderHeaderMap_(sheet){
+  const headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(v=>String(v||''));
+  const map={};headers.forEach((name,i)=>map[name]=i+1);return map;
+}
+
+function initializeOrderCheckboxes_(sheet){
+  const map=orderHeaderMap_(sheet),last=Math.max(sheet.getLastRow(),2),rule=SpreadsheetApp.newDataValidation().requireCheckbox().build();
+  ['Confirmed','Delivery Complete'].forEach(name=>{const col=map[name];if(col)sheet.getRange(2,col,last-1,1).setDataValidation(rule);});
+}
+
+function installStoreEditTrigger_(ss){
+  const triggers=ScriptApp.getProjectTriggers();
+  if(!triggers.some(t=>t.getHandlerFunction()==='handleStoreSheetEdit')){
+    ScriptApp.newTrigger('handleStoreSheetEdit').forSpreadsheet(ss).onEdit().create();
+  }
+}
+
+function removeLegacySellerReplyTrigger_(){
+  ScriptApp.getProjectTriggers().forEach(trigger=>{
+    if(trigger.getHandlerFunction()==='processSellerReplies')ScriptApp.deleteTrigger(trigger);
+  });
+}
+
+function formatOrdersSheet_(sheet){
+  const map=orderHeaderMap_(sheet),lastCol=sheet.getLastColumn();
+  sheet.setFrozenRows(1);sheet.getRange(1,1,1,lastCol).setBackground('#6B504D').setFontColor('#FFF5D9').setFontWeight('bold').setWrap(true);
+  sheet.setRowHeight(1,42);sheet.setColumnWidth(1,170);sheet.setColumnWidth(2,145);sheet.setColumnWidth(3,150);
+  if(map['Confirmed'])sheet.getRange(1,map['Confirmed']).setNote('ติ๊กช่องนี้เมื่อร้านตรวจข้อมูลและยืนยันคำสั่งซื้อแล้ว ระบบจะเพิ่มรายการสินค้าแยกตามออร์เดอร์ไปที่แท็บ Production และส่งอีเมลยืนยันให้ลูกค้าหากมีอีเมล');
+  if(map['Customer Email'])sheet.getRange(1,map['Customer Email']).setNote('อีเมลเป็นข้อมูลไม่บังคับ หากมีอีเมล ระบบจะส่งข้อความยืนยันและแจ้งสถานะให้ลูกค้าเมื่อมีการเปลี่ยนสถานะ');
+  if(map['Slip URL'])sheet.getRange(1,map['Slip URL']).setNote('ลิงก์ไฟล์สลิปที่ลูกค้าแนบไว้ คลิกเพื่อตรวจสอบยอดเงินด้วยตนเอง');
+  if(map['Seller Message'])sheet.getRange(1,map['Seller Message']).setNote('ข้อความจากร้านถึงผู้รับ จะแสดงในหน้า Track My Order ของออร์เดอร์นี้');
+  if(map['Delivery Complete'])sheet.getRange(1,map['Delivery Complete']).setNote('ติ๊กเมื่อส่งสินค้า/พัสดุสำเร็จแล้ว สำหรับต่างจังหวัดต้องกรอก Carrier และ Tracking Number ก่อน');
+  ['Carrier','Tracking Number','Dispatch Date','Tracking Link'].forEach(n=>{if(map[n])sheet.getRange(1,map[n]).setNote(({Carrier:'ชื่อบริษัทขนส่ง เช่น ไปรษณีย์ไทย, Flash, Kerry', 'Tracking Number':'เลขติดตามพัสดุของออร์เดอร์นี้','Dispatch Date':'วันที่นำพัสดุส่งให้บริษัทขนส่ง','Tracking Link':'ลิงก์ติดตามพัสดุ (ถ้ามี)'}[n]));});
+  ['Area','Pickup','Address','Desired Date','Note','Payment','Status','Seller Message','Customer Email','Slip URL','Confirmed','Delivery Complete','Carrier','Tracking Number','Dispatch Date','Tracking Link'].forEach(name=>{if(map[name])sheet.setColumnWidth(map[name],name==='Seller Message'?260:(name==='Address'?230:(name==='Customer Email'||name==='Slip URL'?210:145)));});
+  [4,5,6,13,14,18,19,20,24,26,27,28,29,30,31,33,39,40].forEach(col=>{if(col<=lastCol)try{sheet.hideColumns(col);}catch(ignore){}});
+  if(sheet.getLastRow()>1){initializeOrderCheckboxes_(sheet);}
+}
+
+function formatProductionSheet_(sheet){
+  sheet.setFrozenRows(1);sheet.getRange(1,1,1,PRODUCTION_HEADERS.length).setBackground('#6B504D').setFontColor('#FFF5D9').setFontWeight('bold').setWrap(true);
+  sheet.getRange(1,9).setNote('ติ๊กเมื่อผลิตสินค้ารสชาตินี้ครบสำหรับออร์เดอร์ที่ระบุ เมื่อทุกรสชาติในออร์เดอร์ถูกติ๊ก เว็บไซต์จะแสดงว่าจัดเตรียมของสำเร็จแล้ว');
+  [130,170,150,150,120,170,150,90,120,145].forEach((w,i)=>sheet.setColumnWidth(i+1,w));
+}
+
+function syncProductionSheet_(){
+  const db=getDb_(),orders=db.getSheetByName(SHEET_ORDERS),production=db.getSheetByName(SHEET_PRODUCTION);
+  if(!orders||!production)return;
+  const old=production.getDataRange().getValues(),oldDone={};
+  try{const oldFilter=production.getFilter();if(oldFilter)oldFilter.remove();}catch(ignore){}
+  try{production.getRange(1,12,Math.max(1,production.getMaxRows()),6).breakApart();}catch(ignore){}
+  if(old.length>1){
+    const oh=old[0].map(String),oi=n=>oh.indexOf(n);
+    old.slice(1).forEach(r=>{const id=oi('Order ID')>=0?String(r[oi('Order ID')]||''):'';const flavor=oi('Flavor')>=0?String(r[oi('Flavor')]||''):'';if(id&&flavor)oldDone[id+'|'+flavor]=r[oi('Production Done')]===true;});
+  }
+  const rows=orders.getDataRange().getValues(),headers=rows[0].map(String),idx=n=>headers.indexOf(n),itemsOut=[],summary={};
+  const confirmedStatuses=[SHOP_CONFIRMED_STATUS,SHOP_PREPARING_STATUS,SHOP_READY_STATUS,SHOP_SHIPPED_STATUS,SHOP_PICKED_UP_STATUS,'ยืนยันแล้ว','กำลังทำ','พร้อมรับ/จัดส่ง','สำเร็จ / รับสินค้าแล้ว'];
+  for(let i=1;i<rows.length;i++){
+    const r=rows[i],orderId=String(r[0]||'');if(!orderId||String(r[16]||'')==='ยกเลิก')continue;
+    const confirmedIndex=idx('Confirmed'),confirmed=(confirmedIndex>=0&&r[confirmedIndex]===true)||confirmedStatuses.includes(String(r[16]||''));
+    if(!confirmed)continue;
+    let items=[];try{items=JSON.parse(r[5]||'[]');}catch(ignore){}
+    const date=String(r[9]||'');if(!date)continue;
+    const contact=String(r[idx('Contact Type')]||'')+': '+String(r[idx('Contact Value')]||'');
+    const delivery=String(r[6]||'')==='ต่างจังหวัด'?'จัดส่งต่างจังหวัด':String(r[7]||'รับสินค้าเอง');
+    const completed=isCompletedStatus_(String(r[16]||''));
+    items.forEach(item=>{
+      const flavor=String(item.name||'');if(!flavor)return;const key=orderId+'|'+flavor;
+      const done=completed||oldDone[key]===true;
+      itemsOut.push([date,orderId,String(r[2]||''),contact,String(r[6]||''),delivery,flavor,Number(item.qty)||0,done,new Date()]);
+      if(!summary[date])summary[date]={};summary[date][flavor]=(summary[date][flavor]||0)+(Number(item.qty)||0);
+    });
+  }
+  itemsOut.sort((a,b)=>String(a[0]).localeCompare(String(b[0]))||String(a[1]).localeCompare(String(b[1]))||String(a[6]).localeCompare(String(b[6])));
+  production.clearContents();production.clearFormats();
+  production.getRange(1,1,1,PRODUCTION_HEADERS.length).setValues([PRODUCTION_HEADERS]);
+  if(itemsOut.length)production.getRange(2,1,itemsOut.length,PRODUCTION_HEADERS.length).setValues(itemsOut);
+  if(itemsOut.length){
+    production.getRange(2,9,itemsOut.length,1).insertCheckboxes();
+    production.getRange(2,1,itemsOut.length,1).setNumberFormat('yyyy-mm-dd');
+    production.getRange(2,10,itemsOut.length,1).setNumberFormat('dd mmm yyyy hh:mm');
+  }
+  const flavors=['Original Cookie',"S'more Cookie",'Nutella Cookie','Matcha Cookie'];
+  const summaryRows=[['ยอดผลิตรวมตามวันที่','','','','',''],['วันที่ต้องจัดส่ง',...flavors,'รวม']];
+  Object.keys(summary).sort().forEach(date=>{const vals=flavors.map(f=>summary[date][f]||0);summaryRows.push([date,...vals,vals.reduce((a,b)=>a+b,0)]);});
+  production.getRange(1,12,summaryRows.length,6).setValues(summaryRows);
+  production.getRange(1,1,1,10).setBackground('#6B504D').setFontColor('#FFF5D9').setFontWeight('bold').setWrap(true);
+  production.getRange(1,9).setNote('ติ๊กเมื่อผลิตสินค้ารสชาตินี้ครบสำหรับออร์เดอร์ที่ระบุ เมื่อทุกรสชาติในออร์เดอร์ถูกติ๊ก เว็บไซต์จะแสดงว่า จัดเตรียมของสำเร็จ รอจัดส่ง');
+  production.getRange(1,12,1,6).merge().setBackground('#6B504D').setFontColor('#FFF5D9').setFontWeight('bold').setHorizontalAlignment('center');
+  production.getRange(2,12,1,6).setBackground('#C9E5F1').setFontColor('#6B504D').setFontWeight('bold').setWrap(true);
+  if(summaryRows.length>2)production.getRange(3,12,summaryRows.length-2,1).setNumberFormat('yyyy-mm-dd');
+  production.setFrozenRows(1);[130,170,150,150,120,170,150,90,120,145].forEach((w,i)=>production.setColumnWidth(i+1,w));
+  production.setColumnWidth(12,135);for(let c=13;c<=17;c++)production.setColumnWidth(c,125);
+  try{const f=production.getFilter();if(f)f.remove();if(itemsOut.length)production.getRange(1,1,itemsOut.length+1,10).createFilter();}catch(ignore){}
+}
+
+function findOrderRow_(sheet,orderId){
+  const values=sheet.getDataRange().getValues();for(let i=1;i<values.length;i++)if(String(values[i][0])===String(orderId))return {row:i+1,values:values[i]};return null;
+}
+
+function notifyOrderStatus_(sheet,rowNo,row,status){
+  const map=orderHeaderMap_(sheet),email=map['Customer Email']?String(row[map['Customer Email']-1]||'').trim():'';
+  if(!email)return;
+  const key=[status,map['Carrier']?row[map['Carrier']-1]:'',map['Tracking Number']?row[map['Tracking Number']-1]:''].join('|');
+  const oldKey=map['Last Status Email Key']?String(row[map['Last Status Email Key']-1]||''):'';
+  if(oldKey===key)return;
+  const details={email:email,id:row[0],status:status,total:Number(row[14])||0,message:map['Seller Message']?String(row[map['Seller Message']-1]||''):'',carrier:map['Carrier']?String(row[map['Carrier']-1]||''):'',trackingNumber:map['Tracking Number']?String(row[map['Tracking Number']-1]||''):'',trackingLink:map['Tracking Link']?String(row[map['Tracking Link']-1]||''):''};
+  try{sendCustomerStatusEmail_(details);if(map['Last Status Email Key'])sheet.getRange(rowNo,map['Last Status Email Key']).setValue(key);}catch(e){console.error('Customer status email failed: '+e);}
+}
+
+function refundRedeemedPoints_(db,sheet,rowNo,row){
+  const map=orderHeaderMap_(sheet),type=map['Order Type']?String(row[map['Order Type']-1]||'sale'):'sale';
+  const refundedCol=map['Points Refunded'],debitedCol=map['Points Debited'],qtyCol=map['Redeem Qty'];
+  if(type!=='redeem'||(refundedCol&&row[refundedCol-1]===true))return false;
+  const contactType=map['Contact Type']?String(row[map['Contact Type']-1]||''):'';
+  const contactValue=map['Contact Value']?String(row[map['Contact Value']-1]||''):'';
+  const memberSheet=db.getSheetByName(SHEET_MEMBERS),memberRow=contactType&&contactValue?findMemberRow_(memberSheet,contactType,contactValue):0;
+  const qty=qtyCol?Number(row[qtyCol-1])||0:0,points=debitedCol?Number(row[debitedCol-1])||qty*REWARD_POINTS:qty*REWARD_POINTS;
+  if(!memberRow)throw new Error('ไม่พบข้อมูลสมาชิกสำหรับคืนแต้มของออร์เดอร์นี้');
+  const current=Number(memberSheet.getRange(memberRow,6).getValue())||0;
+  const redeemed=Number(memberSheet.getRange(memberRow,7).getValue())||0;
+  memberSheet.getRange(memberRow,6).setValue(current+points);
+  memberSheet.getRange(memberRow,7).setValue(Math.max(0,redeemed-qty));
+  memberSheet.getRange(memberRow,9).setValue(new Date());
+  if(refundedCol)sheet.getRange(rowNo,refundedCol).setValue(true);
+  return true;
+}
+
+function creditOrderPoints_(db,sheet,rowNo,row){
+  const map=orderHeaderMap_(sheet),type=map['Contact Type']?String(row[map['Contact Type']-1]||''):String(row[20]||''),value=map['Contact Value']?String(row[map['Contact Value']-1]||''):String(row[21]||''),orderType=map['Order Type']?String(row[map['Order Type']-1]||'sale'):'sale';
+  const creditedCol=map['Points Credited'],awardCol=map['Points Awarded'];
+  if(orderType==='redeem'||(creditedCol&&row[creditedCol-1]===true))return;
+  const memberSheet=db.getSheetByName(SHEET_MEMBERS),memberRow=type&&value?findMemberRow_(memberSheet,type,value):0;
+  if(memberRow){
+    const member=memberSheet.getRange(memberRow,1,1,MEMBER_HEADERS.length).getValues()[0];
+    const oldSpend=Number(member[4])||0,oldPoints=Number(member[5])||0,remainder=Number(member[9])||0,lifetime=Number(member[12])||0;
+    const eligible=remainder+(Number(row[12])||0),gained=Math.floor(eligible/POINTS_PER_BAHT),newRemainder=eligible%POINTS_PER_BAHT;
+    memberSheet.getRange(memberRow,5).setValue(oldSpend+(Number(row[12])||0));memberSheet.getRange(memberRow,6).setValue(oldPoints+gained);memberSheet.getRange(memberRow,9).setValue(new Date());memberSheet.getRange(memberRow,10).setValue(newRemainder);memberSheet.getRange(memberRow,13).setValue(lifetime+gained);
+    if(awardCol)sheet.getRange(rowNo,awardCol).setValue(gained);
+  }
+  if(creditedCol)sheet.getRange(rowNo,creditedCol).setValue(true);
+}
+
+function processOrderConfirmation_(sheet,rowNo,row){
+  const map=orderHeaderMap_(sheet),email=map['Customer Email']?String(row[map['Customer Email']-1]||'').trim():'';
+  sheet.getRange(rowNo, map['Status']).setValue(SHOP_CONFIRMED_STATUS);
+  sheet.getRange(rowNo, map['Production Synced At']).setValue(new Date());
+  syncProductionSheet_();
+  const sent=map['Confirmation Email Sent At']?row[map['Confirmation Email Sent At']-1]:'';
+  if(email&&!sent){
+    try{sendCustomerConfirmationEmail_({email:email,id:row[0],name:row[2],date:row[9],items:JSON.parse(row[5]||'[]'),total:Number(row[14])||0});sheet.getRange(rowNo,map['Confirmation Email Sent At']).setValue(new Date());}
+    catch(e){console.error('Customer confirmation email failed: '+e);}
+  }
+}
+
+function handleStoreSheetEdit(e){
+  if(!e||!e.range)return;
+  const sheet=e.range.getSheet(),name=sheet.getName(),rowNo=e.range.getRow();if(rowNo<2)return;
+  const map=orderHeaderMap_(sheet);
+  if(name===SHEET_ORDERS){
+    const col=e.range.getColumn(),confirmedCol=map['Confirmed'],deliverCol=map['Delivery Complete'];
+    if(col===confirmedCol&&e.value==='TRUE'){
+      const row=sheet.getRange(rowNo,1,1,sheet.getLastColumn()).getValues()[0];processOrderConfirmation_(sheet,rowNo,row);return;
     }
-    if(!result)throw new Error('ไม่พบออร์เดอร์');
-  }finally{lock.releaseLock();}
-  if(notification){try{sendCustomerStatusEmail_(notification);}catch(e){console.error('Customer status email failed: '+e);}}
+    if(col===deliverCol&&e.value==='TRUE'){
+      const row=sheet.getRange(rowNo,1,1,sheet.getLastColumn()).getValues()[0],id=String(row[0]||''),ready=orderProductionComplete_(id);
+      if(!ready){sheet.getRange(rowNo,deliverCol).setValue(false);SpreadsheetApp.getActive().toast('กรุณาติ๊กผลิตครบทุกบรรทัดในชีต Production ก่อน','SPUTIP',5);return;}
+      const area=String(row[6]||''),carrier=map['Carrier']?String(row[map['Carrier']-1]||'').trim():'',tracking=map['Tracking Number']?String(row[map['Tracking Number']-1]||'').trim():'';
+      if(area==='ต่างจังหวัด'&&(!carrier||!tracking)){
+        sheet.getRange(rowNo,deliverCol).setValue(false);SpreadsheetApp.getActive().toast('กรุณากรอกชื่อขนส่งและเลข Tracking ก่อนติ๊กส่งสำเร็จ','SPUTIP',6);return;
+      }
+      if(area==='ต่างจังหวัด'&&map['Dispatch Date']&&!row[map['Dispatch Date']-1])sheet.getRange(rowNo,map['Dispatch Date']).setValue(new Date());
+      const status=area==='ต่างจังหวัด'?SHOP_SHIPPED_STATUS:SHOP_PICKED_UP_STATUS;
+      sheet.getRange(rowNo,map['Status']).setValue(status);
+      creditOrderPoints_(getDb_(),sheet,rowNo,row);
+      const updated=sheet.getRange(rowNo,1,1,sheet.getLastColumn()).getValues()[0];notifyOrderStatus_(sheet,rowNo,updated,status);return;
+    }
+    if(col===map['Status']&&e.value!==undefined){
+      const status=String(e.value||''),oldStatus=typeof e.oldValue==='undefined'?SHOP_PENDING_STATUS:String(e.oldValue),row=sheet.getRange(rowNo,1,1,sheet.getLastColumn()).getValues()[0],id=String(row[0]||'');
+      try{updateOrderStatus_(id,status,map['Seller Message']?String(row[map['Seller Message']-1]||''):'');}
+      catch(error){sheet.getRange(rowNo,map['Status']).setValue(oldStatus);SpreadsheetApp.getActive().toast(error.message||'เปลี่ยนสถานะไม่สำเร็จ','SPUTIP',6);}
+    }
+  }else if(name===SHEET_PRODUCTION){
+    if(e.range.getColumn()===9){const orderId=String(sheet.getRange(rowNo,2).getValue()||'');if(orderId)updateOrderProductionStatus_(orderId);}
+  }
+}
+
+function orderProductionComplete_(orderId){
+  const sheet=getDb_().getSheetByName(SHEET_PRODUCTION),rows=sheet.getDataRange().getValues();let found=0;
+  for(let i=1;i<rows.length;i++)if(String(rows[i][1])===String(orderId)){found++;if(rows[i][8]!==true)return false;}
+  return found>0;
+}
+
+function updateOrderProductionStatus_(orderId){
+  const db=getDb_(),sheet=db.getSheetByName(SHEET_ORDERS),found=findOrderRow_(sheet,orderId);if(!found)return;
+  const ready=orderProductionComplete_(orderId),map=orderHeaderMap_(sheet),row=found.values,old=String(row[map['Status']-1]||'');
+  const status=ready?SHOP_READY_STATUS:SHOP_PREPARING_STATUS;
+  if(old===SHOP_SHIPPED_STATUS||old===SHOP_PICKED_UP_STATUS||old==='สำเร็จ / รับสินค้าแล้ว'||old==='ยกเลิก')return;
+  if(old!==status){sheet.getRange(found.row,map['Status']).setValue(status);const updated=sheet.getRange(found.row,1,1,sheet.getLastColumn()).getValues()[0];notifyOrderStatus_(sheet,found.row,updated,status);}
+}
+
+function updateOrderStatus_(orderId,status,sellerMessage){
+  const lock=LockService.getScriptLock();lock.waitLock(20000);let result=null;
+  try{
+    const db=getDb_(),sheet=db.getSheetByName(SHEET_ORDERS),found=findOrderRow_(sheet,orderId);if(!found)throw new Error('ไม่พบออเดอร์');
+    const rowNo=found.row,row=found.values,map=orderHeaderMap_(sheet),area=String(row[6]||'');
+    const normalized=({'รอตรวจสอบ':'รอตรวจสอบ','ยืนยันแล้ว':SHOP_CONFIRMED_STATUS,'กำลังทำ':SHOP_PREPARING_STATUS,'กำลังจัดเตรียมสินค้า':SHOP_PREPARING_STATUS,'พร้อมรับ/จัดส่ง':SHOP_READY_STATUS,'พร้อมรับสินค้า':SHOP_READY_STATUS,'จัดเตรียมของสำเร็จ รอจัดส่ง':SHOP_READY_STATUS,'สำเร็จ / รับสินค้าแล้ว':area==='ต่างจังหวัด'?SHOP_SHIPPED_STATUS:SHOP_PICKED_UP_STATUS,'จัดส่งสำเร็จแล้ว':SHOP_SHIPPED_STATUS,'รับสินค้าแล้ว':SHOP_PICKED_UP_STATUS,'ยกเลิก':'ยกเลิก'})[String(status||'')];
+    if(!normalized)throw new Error('สถานะไม่ถูกต้อง');
+    const old=String(row[map['Status']-1]||'');
+    if(normalized===SHOP_READY_STATUS&&!orderProductionComplete_(orderId))throw new Error('กรุณาติ๊กผลิตครบทุกบรรทัดในชีต Production ก่อนเปลี่ยนเป็นพร้อมจัดส่ง');
+    if(isCompletedStatus_(normalized)){
+      if(!orderProductionComplete_(orderId))throw new Error('กรุณาติ๊กผลิตครบทุกบรรทัดในชีต Production ก่อนปิดออร์เดอร์');
+      if(area==='ต่างจังหวัด'){
+        const carrier=map['Carrier']?String(sheet.getRange(rowNo,map['Carrier']).getValue()||'').trim():'';
+        const tracking=map['Tracking Number']?String(sheet.getRange(rowNo,map['Tracking Number']).getValue()||'').trim():'';
+        if(!carrier||!tracking)throw new Error('กรุณากรอกชื่อขนส่งและเลข Tracking ก่อนปิดออร์เดอร์');
+      }
+    }
+    if(map['Seller Message']&&String(sellerMessage||'').trim())sheet.getRange(rowNo,map['Seller Message']).setValue(String(sellerMessage).trim().slice(0,1500));
+    if(normalized==='ยกเลิก')refundRedeemedPoints_(db,sheet,rowNo,row);
+    if(normalized===SHOP_CONFIRMED_STATUS&&map['Confirmed'])sheet.getRange(rowNo,map['Confirmed']).setValue(true);
+    if(normalized===SHOP_CONFIRMED_STATUS){
+      const fresh=sheet.getRange(rowNo,1,1,sheet.getLastColumn()).getValues()[0];
+      processOrderConfirmation_(sheet,rowNo,fresh);
+    }else{
+      sheet.getRange(rowNo,map['Status']).setValue(normalized);
+      if(normalized==='ยกเลิก')syncProductionSheet_();
+      if(isCompletedStatus_(normalized)){
+        if(map['Delivery Complete'])sheet.getRange(rowNo,map['Delivery Complete']).setValue(true);
+        creditOrderPoints_(db,sheet,rowNo,row);
+      }
+    }
+    if(old!==normalized&&normalized!==SHOP_CONFIRMED_STATUS){const updated=sheet.getRange(rowNo,1,1,sheet.getLastColumn()).getValues()[0];notifyOrderStatus_(sheet,rowNo,updated,normalized);}
+    result={ok:true,status:normalized,pointsCredited:isCompletedStatus_(normalized)};
+  } finally {lock.releaseLock();}
   return result;
 }
 
-function notifyCustomerForSheetOrder_(ss,orderRow){
-  const sheet=ss.getSheetByName(SHEET_ORDERS),h=headerMap_(sheet);
-  const email=String(sheet.getRange(orderRow,h['Customer Email']).getValue()||'').trim();
-  if(!email)return;
-  const item={
-    email:email,id:String(sheet.getRange(orderRow,h['Order ID']).getValue()||''),
-    status:String(sheet.getRange(orderRow,h['Status']).getValue()||''),
-    total:Number(sheet.getRange(orderRow,h['Total']).getValue())||0,
-    message:String(sheet.getRange(orderRow,h['Seller Message']).getValue()||''),
-    carrier:String(sheet.getRange(orderRow,h['Carrier']).getValue()||''),
-    trackingNumber:String(sheet.getRange(orderRow,h['Tracking Number']).getValue()||''),
-    dispatchDate:sheet.getRange(orderRow,h['Dispatch Date']).getValue(),
-    trackingLink:String(sheet.getRange(orderRow,h['Tracking Link']).getValue()||'')
-  };
-  try{sendCustomerStatusEmail_(item);}catch(e){console.error('Customer notification failed: '+e);}
+function sendCustomerConfirmationEmail_(item){
+  const lines=(item.items||[]).map(x=>'• '+x.name+' × '+x.qty).join('\n');
+  const body=['สวัสดีคุณ '+(item.name||'ลูกค้า')+' ร้าน SPUTIP ยืนยันคำสั่งซื้อของคุณแล้วค่ะ','เลขออร์เดอร์: '+item.id,'วันที่ต้องจัดส่ง/รับสินค้า: '+item.date,'รายการสินค้า:',lines,'ยอดรวม: '+item.total+' บาท','','ร้านกำลังจัดเตรียมสินค้า สามารถตรวจสอบสถานะได้ที่เว็บไซต์ SPUTIP โดยใช้เลขออร์เดอร์และข้อมูลติดต่อเดิม','ขอบคุณที่อุดหนุน SPUTIP ค่ะ'].join('\n');
+  MailApp.sendEmail({to:item.email,subject:'[SPUTIP] ยืนยันคำสั่งซื้อ '+item.id,body:body});
 }
 
 function sendCustomerStatusEmail_(item){
-  const subject='[SPUTIP] อัปเดตคำสั่งซื้อ '+item.id+' — '+item.status;
-  const body=['อัปเดตสถานะคำสั่งซื้อของคุณ','เลขออเดอร์: '+item.id,'สถานะล่าสุด: '+item.status,'ยอดรวม: '+item.total+' บาท',
-    item.carrier?'บริษัทขนส่ง: '+item.carrier:'',item.trackingNumber?'เลขพัสดุ: '+item.trackingNumber:'',item.dispatchDate?'วันที่จัดส่ง: '+item.dispatchDate:'',item.trackingLink?'ลิงก์ติดตามพัสดุ: '+item.trackingLink:'',
-    '',item.message?'ข้อความจากร้าน: '+item.message:'ไม่มีข้อความเพิ่มเติม','', 'ขอบคุณที่สั่งซื้อกับ SPUTIP'].filter(Boolean).join('\n');
-  MailApp.sendEmail({to:item.email,subject:subject,body:body});
+  const lines=['อัปเดตสถานะคำสั่งซื้อของคุณ','เลขออร์เดอร์: '+item.id,'สถานะล่าสุด: '+item.status,'ยอดรวม: '+item.total+' บาท'];
+  if(item.carrier)lines.push('ขนส่ง: '+item.carrier);
+  if(item.trackingNumber)lines.push('เลข Tracking: '+item.trackingNumber);
+  if(item.trackingLink)lines.push('ติดตามพัสดุ: '+item.trackingLink);
+  if(item.message)lines.push('ข้อความจากร้าน: '+item.message);
+  lines.push('','ขอบคุณที่สั่งซื้อกับ SPUTIP');
+  MailApp.sendEmail({to:item.email,subject:'[SPUTIP] อัปเดตคำสั่งซื้อ '+item.id+' — '+item.status,body:lines.join('\n')});
 }
 
 function apiAdminSaveProducts(token,products){
@@ -823,4 +768,31 @@ function apiAdminRedeem(token,contactType,contactValue){
   sheet.getRange(row,7).setValue((Number(sheet.getRange(row,7).getValue())||0)+1);
   sheet.getRange(row,9).setValue(new Date());
   return {points:points-REWARD_POINTS};
+}
+
+
+/** Run once and authorize Gmail/trigger access to process seller email replies every 5 minutes. */
+function setupSellerReplyTrigger(){
+  const triggers=ScriptApp.getProjectTriggers();
+  if(!triggers.some(t=>t.getHandlerFunction()==='processSellerReplies'))ScriptApp.newTrigger('processSellerReplies').timeBased().everyMinutes(5).create();
+  return 'ตั้งค่าตรวจอีเมลตอบกลับของร้านทุก 5 นาทีแล้ว';
+}
+
+function processSellerReplies(){
+  const props=PropertiesService.getScriptProperties(),threads=GmailApp.search('from:me subject:SPUTIP newer_than:30d',0,50);
+  let updated=0;
+  threads.forEach(thread=>thread.getMessages().forEach(message=>{
+    const subject=message.getSubject()||'';if(!/^(re|fw|fwd|ตอบกลับ|ส่งต่อ)\s*:/i.test(subject))return;
+    const messageId=message.getId(),seenKey='SPUTIP_SELLER_REPLY_'+messageId;if(props.getProperty(seenKey))return;
+    const m=subject.match(/(ST[A-Z0-9]{6,}|[a-z0-9]+(?:_[a-z0-9]+)*_\d{2,})/i);if(!m)return;
+    let body=String(message.getPlainBody()||'');
+    body=body.split(/\n(?:On .+wrote:|ในวันที่ .+เขียนว่า:)/i)[0].split(/\n>+/)[0];
+    const first=(body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)[0]||'').replace(/^STATUS\s*:\s*/i,'').toUpperCase();
+    const map={CONFIRM:'ยืนยันแล้ว',CONFIRMED:'ยืนยันแล้ว',YES:'ยืนยันแล้ว',PREPARING:'กำลังทำ',MAKING:'กำลังทำ',READY:'พร้อมรับ/จัดส่ง',COMPLETED:'สำเร็จ / รับสินค้าแล้ว',COMPLETE:'สำเร็จ / รับสินค้าแล้ว',DONE:'สำเร็จ / รับสินค้าแล้ว',CANCEL:'ยกเลิก',CANCELLED:'ยกเลิก'};
+    const status=map[first];if(!status)return;
+    const msgMatch=body.match(/MESSAGE\s*:\s*([\s\S]*)/i),sellerMessage=msgMatch?msgMatch[1].trim().slice(0,1500):'';
+    updateOrderStatus_(m[1],status,sellerMessage);
+    props.setProperty(seenKey,'1');message.markRead();updated++;
+  }));
+  return {updated:updated};
 }
